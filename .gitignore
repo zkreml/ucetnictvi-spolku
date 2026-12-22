@@ -1,0 +1,9 @@
+public/config.local.php
+storage/
+*.db
+seed_rows.json
+/vendor/
+/composer.lock
+/smtp.php
+*.bak
+.DS_Store

@@ -1,0 +1,229 @@
+<?php
+declare(strict_types=1);
+if (session_status() === PHP_SESSION_NONE) {
+    session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
+    session_start();
+}
+const STORAGE = __DIR__ . '/../storage';
+
+// druh => [popis, typ(P/V/X), výchozí činnost, výchozí daňový]
+const KINDS = [
+    'dar'       => ['Přijatý dar',                'P', 'hlavni', 0],
+    'clenske'   => ['Členský příspěvek',          'P', 'hlavni', 0],
+    'sluzby'    => ['Prodej služeb / výrobků',    'P', 'vedlejsi', 1],
+    'ostatni_p' => ['Ostatní příjem',             'P', 'hlavni', 0],
+    'sluzby_v'  => ['Služby (výdaj)',             'V', 'hlavni', 0],
+    'material'  => ['Materiál',                   'V', 'hlavni', 0],
+    'zbozi_v'   => ['Zboží',                      'V', 'hlavni', 0],
+    'majetek'   => ['Dlouhodobý majetek',         'V', 'hlavni', 0],
+    'mzdy'      => ['Mzdy',                       'V', 'hlavni', 0],
+    'ostatni_v' => ['Ostatní výdaj',              'V', 'hlavni', 0],
+    'pruchozi'  => ['Průběžná položka (přesun mezi účty)', 'X', 'hlavni', 0],
+];
+const ACTIVITY = ['hlavni' => 'Hlavní', 'vedlejsi' => 'Vedlejší (hospodářská)'];
+
+function cfg(): array {
+    static $c = null;
+    if ($c) return $c;
+    $c = ['dsn' => '', 'user' => '', 'pass' => '', 'org' => ''];
+    if (getenv('UCTO_DSN')) { $c['dsn'] = (string)getenv('UCTO_DSN'); $c['user'] = (string)getenv('UCTO_USER'); $c['pass'] = (string)getenv('UCTO_PASS'); }   // Docker / testy
+    elseif (is_file(__DIR__ . '/config.local.php')) $c = array_merge($c, require __DIR__ . '/config.local.php');
+    elseif (getenv('CLOUDRON_MYSQL_HOST')) {
+        $c['dsn'] = 'mysql:host=' . getenv('CLOUDRON_MYSQL_HOST') . ';port=' . (getenv('CLOUDRON_MYSQL_PORT') ?: '3306')
+            . ';dbname=' . getenv('CLOUDRON_MYSQL_DATABASE') . ';charset=utf8mb4';
+        $c['user'] = (string)getenv('CLOUDRON_MYSQL_USERNAME');
+        $c['pass'] = (string)getenv('CLOUDRON_MYSQL_PASSWORD');
+    }
+    return $c;
+}
+
+function db(): PDO {
+    static $p = null;
+    if ($p) return $p;
+    $c = cfg();
+    if ($c['dsn'] === '') { http_response_code(500); exit('Chybí konfigurace databáze (config.local.php).'); }
+    $p = new PDO($c['dsn'], $c['user'], $c['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+    install($p);
+    return $p;
+}
+
+function install(PDO $p): void {
+    $my = $p->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+    $pk = $my ? 'INT AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+    $tail = $my ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4' : '';
+    $p->exec("CREATE TABLE IF NOT EXISTS users (id $pk, username VARCHAR(64) NOT NULL UNIQUE, pw VARCHAR(255) NOT NULL)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS accounts (id $pk, name VARCHAR(80) NOT NULL, number VARCHAR(40) NOT NULL DEFAULT '')$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS entries (id $pk, entry_date DATE NOT NULL, doc VARCHAR(80) NOT NULL DEFAULT '',
+        descr VARCHAR(255) NOT NULL, account_id INT NOT NULL, income DECIMAL(12,2) NOT NULL DEFAULT 0, expense DECIMAL(12,2) NOT NULL DEFAULT 0,
+        activity VARCHAR(10) NOT NULL DEFAULT 'hlavni', kind VARCHAR(20) NOT NULL, taxable TINYINT NOT NULL DEFAULT 0,
+        vedl_pct DECIMAL(5,2) NOT NULL DEFAULT 0, bank_ref VARCHAR(80) NULL, reviewed TINYINT NOT NULL DEFAULT 1,
+        note VARCHAR(255) NOT NULL DEFAULT '', UNIQUE (account_id, bank_ref))$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS settings (k VARCHAR(40) NOT NULL PRIMARY KEY, v TEXT NOT NULL)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS invoices (id $pk, number VARCHAR(20) NOT NULL UNIQUE, issue_date DATE NOT NULL, due_date DATE NOT NULL,
+        cust_name VARCHAR(160) NOT NULL, cust_addr VARCHAR(255) NOT NULL DEFAULT '', cust_ico VARCHAR(20) NOT NULL DEFAULT '', note VARCHAR(255) NOT NULL DEFAULT '', cancelled TINYINT NOT NULL DEFAULT 0)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS invoice_items (id $pk, invoice_id INT NOT NULL, descr VARCHAR(255) NOT NULL, qty DECIMAL(10,2) NOT NULL DEFAULT 1, unit_price DECIMAL(12,2) NOT NULL DEFAULT 0)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS contacts (id $pk, name VARCHAR(160) NOT NULL, addr VARCHAR(255) NOT NULL DEFAULT '', ico VARCHAR(20) NOT NULL DEFAULT '', email VARCHAR(120) NOT NULL DEFAULT '', note VARCHAR(255) NOT NULL DEFAULT '')$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS pricelist (id $pk, name VARCHAR(160) NOT NULL, price DECIMAL(12,2) NOT NULL DEFAULT 0, unit VARCHAR(20) NOT NULL DEFAULT 'měsíc', sort INT NOT NULL DEFAULT 0)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS recurring (id $pk, contact_id INT NOT NULL, every_months INT NOT NULL DEFAULT 1, next_date DATE NOT NULL, active TINYINT NOT NULL DEFAULT 1, note VARCHAR(255) NOT NULL DEFAULT '')$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS recurring_items (id $pk, recurring_id INT NOT NULL, descr VARCHAR(255) NOT NULL, qty DECIMAL(10,2) NOT NULL DEFAULT 1, unit_price DECIMAL(12,2) NOT NULL DEFAULT 0)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS donations (id $pk, number VARCHAR(20) NOT NULL UNIQUE, issue_date DATE NOT NULL, received_date DATE NOT NULL, amount DECIMAL(12,2) NOT NULL,
+        donor_name VARCHAR(160) NOT NULL, donor_addr VARCHAR(255) NOT NULL DEFAULT '', donor_ico VARCHAR(20) NOT NULL DEFAULT '', purpose VARCHAR(255) NOT NULL DEFAULT '', entry_id INT NULL, cancelled TINYINT NOT NULL DEFAULT 0)$tail");
+    try { $p->query('SELECT items FROM donations LIMIT 0'); } catch (PDOException $e) { $p->exec("ALTER TABLE donations ADD COLUMN items TEXT NULL"); }
+    try { $p->query('SELECT pay_account FROM invoices LIMIT 0'); } catch (PDOException $e) { $p->exec("ALTER TABLE invoices ADD COLUMN pay_account VARCHAR(40) NOT NULL DEFAULT ''"); }
+    foreach (['sent_at' => 'DATETIME NULL', 'sent_to' => "VARCHAR(160) NOT NULL DEFAULT ''"] as $col => $def) { try { $p->query("SELECT $col FROM invoices LIMIT 0"); } catch (PDOException $e) { $p->exec("ALTER TABLE invoices ADD COLUMN $col $def"); } }
+    foreach (['auto_send' => 'TINYINT NOT NULL DEFAULT 0', 'until' => 'DATE NULL'] as $col => $def) { try { $p->query("SELECT `$col` FROM recurring LIMIT 0"); } catch (PDOException $e) { $p->exec("ALTER TABLE recurring ADD COLUMN `$col` $def"); } }
+    foreach (['invoice_items', 'recurring_items'] as $t) { try { $p->query("SELECT unit FROM $t LIMIT 0"); } catch (PDOException $e) { $p->exec("ALTER TABLE $t ADD COLUMN unit VARCHAR(20) NOT NULL DEFAULT ''"); } }
+    $p->exec("CREATE TABLE IF NOT EXISTS attachments (id $pk, entry_id INT NOT NULL, filename VARCHAR(200) NOT NULL, stored_name VARCHAR(64) NOT NULL)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS statements (id $pk, account_id INT NOT NULL, period CHAR(7) NOT NULL, filename VARCHAR(200) NOT NULL, stored_name VARCHAR(64) NOT NULL, uploaded_at DATETIME NOT NULL)$tail");
+}
+
+const SETTING_DEFAULTS = [
+    'org' => '', 'ico' => '', 'address' => '', 'court' => '',
+    'bank_account' => '', 'bank_code' => '0600', 'iban' => '', 'invoice_note' => '', 'due_days' => '14',
+    'dic' => '', 'signer_name' => '', 'signer_role' => 'předseda', 'copy_to' => '', 'email' => '', 'phone' => '', 'web' => '',
+];
+function setting(string $k): string {
+    static $c = null;
+    if ($c === null) { $c = SETTING_DEFAULTS; foreach (db()->query('SELECT k, v FROM settings') as $r) $c[$r['k']] = $r['v']; }
+    return $c[$k] ?? '';
+}
+/** Pevný údaj o DPH (vždy na faktuře) + volitelná poznámka z nastavení (bez duplicity). */
+function vat_note_html(): string {
+    $n = trim(setting('invoice_note')); $o = '<div style="margin-top:4px">Nejsme plátci DPH.</div>';
+    if ($n !== '' && stripos($n, 'plátc') === false) $o .= '<div style="margin-top:2px">' . h($n) . '</div>';
+    return $o;
+}
+function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+function cents($v): int { return (int)round(((float)str_replace([' ', ','], ['', '.'], (string)$v)) * 100); }
+function czk(int $c): string { return number_format($c / 100, 2, ',', ' '); }
+
+function csrf(): string { return $_SESSION['csrf'] ??= bin2hex(random_bytes(16)); }
+function csrf_field(): string { return '<input type="hidden" name="csrf" value="' . csrf() . '">'; }
+function csrf_check(): void {
+    if (!hash_equals($_SESSION['csrf'] ?? '', (string)($_POST['csrf'] ?? ''))) { http_response_code(400); exit('Neplatný CSRF token.'); }
+}
+
+// ---- TOTP (RFC 6238), 2FA při přihlášení ----
+function b32enc(string $b): string { $a = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; $bits = ''; foreach (str_split($b) as $c) $bits .= str_pad(decbin(ord($c)), 8, '0', STR_PAD_LEFT); $o = ''; foreach (str_split($bits, 5) as $c) $o .= $a[bindec(str_pad($c, 5, '0'))]; return $o; }
+function b32dec(string $s): string { $a = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; $bits = ''; foreach (str_split(strtoupper(preg_replace('/[^A-Za-z2-7]/', '', $s))) as $c) $bits .= str_pad(decbin(strpos($a, $c)), 5, '0', STR_PAD_LEFT); $o = ''; foreach (str_split($bits, 8) as $c) if (strlen($c) === 8) $o .= chr(bindec($c)); return $o; }
+function totp_code(string $secret, int $step): string {
+    $h = hash_hmac('sha1', pack('N2', 0, $step), b32dec($secret), true); $o = ord($h[19]) & 15;
+    $v = ((ord($h[$o]) & 0x7f) << 24) | (ord($h[$o + 1]) << 16) | (ord($h[$o + 2]) << 8) | ord($h[$o + 3]);
+    return str_pad((string)($v % 1000000), 6, '0', STR_PAD_LEFT);
+}
+function db_setting(string $k): string { $st = db()->prepare('SELECT v FROM settings WHERE k = ?'); $st->execute([$k]); return (string)($st->fetchColumn() ?: ''); }
+function db_set(string $k, string $v): void { db()->prepare('DELETE FROM settings WHERE k = ?')->execute([$k]); if ($v !== '') db()->prepare('INSERT INTO settings (k, v) VALUES (?, ?)')->execute([$k, $v]); }
+function totp_secret(): string { return db_setting('totp_secret'); }
+/** Ověří kód (±1 krok), každý krok jde použít jen jednou (proti opakování). */
+function totp_verify(string $secret, string $code, bool $consume = true): bool {
+    $code = preg_replace('/\D/', '', $code); if (strlen($code) !== 6 || $secret === '') return false;
+    $now = intdiv(time(), 30); $last = (int)db_setting('totp_last');
+    for ($d = -1; $d <= 1; $d++) {
+        $st = $now + $d;
+        if ($st > $last && hash_equals(totp_code($secret, $st), $code)) { if ($consume) db_set('totp_last', (string)$st); return true; }
+    }
+    return false;
+}
+
+function require_login(): void {
+    $n = (int)db()->query('SELECT COUNT(*) FROM users')->fetchColumn();
+    if ($n === 0) { header('Location: login.php?setup=1'); exit; }
+    if (empty($_SESSION['uid'])) { header('Location: login.php'); exit; }
+}
+
+function head(string $title): void {
+    $self = basename($_SERVER['SCRIPT_NAME']);
+    $nav = ['index.php' => 'Deník', 'entry.php' => '+ Záznam', 'import.php' => 'Import z banky', 'invoices.php' => 'Faktury', 'report.php' => 'Výkaz', 'export.php' => 'Export CSV', 'export_zip.php' => 'Podklady (ZIP)', 'vypisy.php' => 'Výpisy', 'uzaverka.php' => 'Uzávěrka', 'settings.php' => 'Nastavení'];
+    echo '<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . h($title) . ' – Účetnictví</title><style>
+:root{--bg:#fff;--fg:#1d2433;--mu:#667;--ln:#d8dce6;--ac:#2456c5;--hd:#eef2fb;--wa:#fff4d6;--ok:#e3f5e8;--bt:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#14171f;--fg:#e6e9f2;--mu:#99a;--ln:#2d3344;--ac:#7aa2ff;--hd:#1d2330;--wa:#3a3216;--ok:#17301f;--bt:#0b1020}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+a,a:visited{color:var(--ac);text-decoration:underline}a:hover{filter:brightness(1.2)}
+header{border-bottom:1px solid var(--ln);padding:8px 16px;display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+header a{color:var(--ac);text-decoration:none}header a.on{font-weight:700}main{padding:16px;max-width:1300px;margin:auto}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--ln);padding:6px 10px;text-align:left;vertical-align:top}
+th{background:var(--hd)}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td:first-child{white-space:nowrap}tr.rev td{background:var(--wa)}tr.tot td{font-weight:700;background:var(--hd)}
+input,select,button,textarea{font:inherit;padding:5px 8px;background:var(--bg);color:var(--fg);border:1px solid var(--ln);border-radius:4px}
+button,.btn,a.btn,a.btn:visited{background:var(--ac);color:var(--bt);font-weight:600;border:0;cursor:pointer;text-decoration:none;padding:6px 12px;border-radius:4px;display:inline-block}
+label{display:block;margin:8px 0 2px;color:var(--mu)}.lnk{background:none;border:0;color:var(--ac);text-decoration:underline;cursor:pointer;font:inherit;padding:0}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.msg{background:var(--ok);padding:8px 12px;border-radius:4px;margin:8px 0}
+.err{background:var(--wa)}.mu{color:var(--mu)}@media print{header,.noprint{display:none}main{padding:0}}
+@media(max-width:700px){table{font-size:12px}}
+</style></head><body><header><b>' . h(setting('org') ?: 'Účetnictví spolku') . '</b>';
+    if (!empty($_SESSION['uid'])) {
+        foreach ($nav as $u => $t) echo '<a href="' . $u . '"' . ($u === $self ? ' class="on"' : '') . '>' . h($t) . '</a>';
+        echo '<span style="flex:1"></span><a href="login.php?out=1">Odhlásit</a>';
+    }
+    echo '</header><main><h2>' . h($title) . '</h2>';
+}
+function add_months(string $d, int $m): string {
+    $t = new DateTime($d); $day = (int)$t->format('j'); $t->modify('first day of this month')->modify("+$m month");
+    return $t->setDate((int)$t->format('Y'), (int)$t->format('n'), min($day, (int)$t->format('t')))->format('Y-m-d');
+}
+function rec_due(): int { $s = db()->prepare('SELECT COUNT(*) FROM recurring WHERE active = 1 AND next_date <= ? AND (`until` IS NULL OR next_date <= `until`)'); $s->execute([date('Y-m-d')]); return (int)$s->fetchColumn(); }
+function rec_banner(): void { if ($n = rec_due()) echo '<div class="msg err">K vystavení: <b>' . $n . '</b> pravidelných faktur – <a href="recurring.php">otevřít</a></div>'; }
+function sub_nav(): void { echo '<p><a class="btn" href="invoice.php">+ Nová faktura</a> <a href="invoices.php">Faktury</a> · <a href="recurring.php">Pravidelné</a> · <a href="contacts.php">Kontakty</a> · <a href="pricelist.php">Ceník</a> · <a href="dary.php">Potvrzení o daru</a> · <a href="stripe.php">Stripe</a> · <a href="vypisy.php">Výpisy</a> · <a href="uzaverka.php">Uzávěrka</a></p>'; }
+function next_number(PDO $pdo, string $date): string {
+    // formát RRRR-NN; bere v úvahu i vydané faktury zapsané jen v deníku jako doklad
+    $y = substr($date, 0, 4); $max = 0;
+    foreach ([['SELECT number FROM invoices WHERE number LIKE ?'], ['SELECT doc FROM entries WHERE doc LIKE ?']] as [$q]) {
+        $st = $pdo->prepare($q); $st->execute([$y . '%']);
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $n) if (preg_match('/^' . $y . '-?(\d{2,3})$/', trim($n), $x)) $max = max($max, (int)$x[1]);
+    }
+    return $y . '-' . str_pad((string)($max + 1), 2, '0', STR_PAD_LEFT);
+}
+// QR knihovna (chillerlan/php-qrcode, MIT/Apache) – bez composeru
+spl_autoload_register(function (string $c): void {
+    foreach (['chillerlan\\QRCode\\' => 'php-qrcode', 'chillerlan\\Settings\\' => 'php-settings-container'] as $ns => $dir)
+        if (str_starts_with($c, $ns)) { $f = __DIR__ . "/vendor/chillerlan/$dir/src/" . str_replace('\\', '/', substr($c, strlen($ns))) . '.php'; if (is_file($f)) require $f; }
+});
+function cz_iban(string $acc): string {
+    if (!preg_match('~^(?:(\d{1,6})-)?(\d{2,10})/(\d{4})$~', trim($acc), $m)) return '';
+    $bban = $m[3] . str_pad($m[1], 6, '0', STR_PAD_LEFT) . str_pad($m[2], 10, '0', STR_PAD_LEFT);
+    $r = 0; foreach (str_split($bban . '123500') as $d) $r = ($r * 10 + (int)$d) % 97;
+    return 'CZ' . str_pad((string)(98 - $r), 2, '0', STR_PAD_LEFT) . $bban;
+}
+function invoice_iban(string $acc = ''): string { $acc = $acc ?: setting('bank_account'); return cz_iban($acc) ?: preg_replace('/\s+/', '', setting('iban')); }
+function qr_svg_uri(string $text): string {
+    $o = new chillerlan\QRCode\QROptions(['outputType' => chillerlan\QRCode\Output\QRMarkupSVG::class, 'outputBase64' => true, 'eccLevel' => chillerlan\QRCode\Common\EccLevel::M, 'addQuietzone' => true, 'quietzoneSize' => 1, 'drawLightModules' => false, 'svgAddXmlHeader' => false]);
+    return (new chillerlan\QRCode\QRCode($o))->render($text);
+}
+function logo_uri(): string {
+    $f = setting('logo'); $p = $f ? STORAGE . '/' . basename($f) : '';
+    if (!$f || !is_file($p)) return '';
+    $t = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'svg' => 'image/svg+xml'][strtolower(pathinfo($p, PATHINFO_EXTENSION))] ?? '';
+    return $t ? 'data:' . $t . ';base64,' . base64_encode(file_get_contents($p)) : '';
+}
+function qr_png_uri(string $text): string {
+    $o = new chillerlan\QRCode\QROptions(['outputType' => chillerlan\QRCode\Output\QRGdImagePNG::class, 'outputBase64' => true, 'eccLevel' => chillerlan\QRCode\Common\EccLevel::M, 'addQuietzone' => true, 'quietzoneSize' => 1, 'scale' => 6]);
+    return (new chillerlan\QRCode\QRCode($o))->render($text);
+}
+function pdf_available(): bool { $a = __DIR__ . '/../vendor/autoload.php'; if (!is_file($a)) return false; require_once $a; return class_exists('Dompdf\\Dompdf'); }
+function foot(): void { echo '</main></body></html>'; }
+
+/** Uzávěrka: do tohoto data (včetně) se nesmí zapisovat. */
+function lock_until(): string { return db_setting('lock_until'); }
+function is_locked(string $d): bool { $l = lock_until(); return $l !== '' && $d !== '' && $d <= $l; }
+function accounts(): array { return db()->query('SELECT * FROM accounts ORDER BY id')->fetchAll(); }
+
+// Vystaví fakturu z pravidelné šablony a posune další datum. Vrací id nové faktury.
+function issue_recurring(PDO $pdo, int $eid): int {
+    $r = $pdo->prepare('SELECT r.*, c.name, c.addr, c.ico FROM recurring r JOIN contacts c ON c.id = r.contact_id WHERE r.id = ?'); $r->execute([$eid]); $r = $r->fetch() ?: throw new RuntimeException('Šablona neexistuje.');
+    $it = $pdo->prepare('SELECT * FROM recurring_items WHERE recurring_id = ? ORDER BY id'); $it->execute([$eid]); $items = $it->fetchAll();
+    $a = new DateTime($r['next_date']); $b = new DateTime(add_months($r['next_date'], (int)$r['every_months'])); $b->modify('-1 day');
+    $per = (int)$r['every_months'] === 1 ? $a->format('n/Y') : $a->format('n/Y') . '–' . $b->format('n/Y');
+    $today = date('Y-m-d'); $due = date('Y-m-d', strtotime('+' . (int)setting('due_days') . ' days'));
+    $pdo->beginTransaction();
+    $pdo->prepare('INSERT INTO invoices (number, issue_date, due_date, cust_name, cust_addr, cust_ico, note, cancelled) VALUES (?,?,?,?,?,?,?,0)')->execute([next_number($pdo, $today), $today, $due, $r['name'], $r['addr'], $r['ico'], $r['note']]);
+    $nid = (int)$pdo->lastInsertId();
+    foreach ($items as $x) $pdo->prepare('INSERT INTO invoice_items (invoice_id, descr, qty, unit, unit_price) VALUES (?,?,?,?,?)')->execute([$nid, str_replace('{obdobi}', $per, $x['descr']), $x['qty'], $x['unit'], $x['unit_price']]);
+    $pdo->prepare('UPDATE recurring SET next_date = ? WHERE id = ?')->execute([add_months($r['next_date'], (int)$r['every_months']), $eid]);
+    $pdo->commit();
+    return $nid;
+}
+
+// Datum úhrady faktury = první příjem v deníku s dokladem = číslo faktury (jinak null)
+function invoice_paid_date(string $number): ?string {
+    $q = db()->prepare("SELECT MIN(entry_date) FROM entries WHERE doc = ? AND income > 0"); $q->execute([$number]);
+    return $q->fetchColumn() ?: null;
+}
