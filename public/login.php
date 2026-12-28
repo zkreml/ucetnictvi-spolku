@@ -12,8 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         else {
             $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
             $pdo->prepare('INSERT INTO users (username, pw) VALUES (?, ?)')->execute([$u, password_hash($pw, $algo)]);
-            $n = 1; $_POST = [];
-            $err = 'Účet vytvořen, přihlas se.';
+            session_regenerate_id(true); $_SESSION['uid'] = (int)$pdo->lastInsertId(); header('Location: pruvodce.php'); exit;
         }
     } elseif (isset($_POST['code'])) {
         $p = $_SESSION['pre2fa'] ?? null;

@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/lib.php'; require_login();
+require __DIR__ . '/lib.php'; require_once __DIR__ . '/ares_lib.php'; require_login();
 $pdo = db(); $id = (int)($_GET['id'] ?? 0);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check(); $eid = (int)($_POST['id'] ?? 0);
@@ -16,6 +16,7 @@ if ($id) { $s = $pdo->prepare('SELECT * FROM contacts WHERE id = ?'); $s->execut
 head('Kontakty'); sub_nav();
 ?>
 <form method="post" style="max-width:820px"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $c['id'] ?>">
+<?= ares_box(['name' => 'name', 'addr' => 'addr', 'ico' => 'ico']) ?>
 <label>Název / jméno</label><input name="name" value="<?= h($c['name']) ?>" style="width:100%" required>
 <div class="row"><div style="flex:1"><label>Adresa</label><input name="addr" value="<?= h($c['addr']) ?>" style="width:100%"></div><div><label>IČO</label><input name="ico" value="<?= h($c['ico']) ?>"></div><div><label>E-mail</label><input name="email" value="<?= h($c['email']) ?>"></div></div>
 <label>Poznámka</label><input name="note" value="<?= h($c['note']) ?>" style="width:100%">

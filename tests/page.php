@@ -15,6 +15,7 @@ if ($what === 'init') {
 }
 foreach (array_slice($argv, 2) as $a) {
     if (str_starts_with($a, 'post=')) { $_SERVER['REQUEST_METHOD'] = 'POST'; $_POST = json_decode(substr($a, 5), true) + ['csrf' => 'tok']; }
+    if (str_starts_with($a, 'get=')) $_GET = json_decode(substr($a, 4), true);
     if (str_starts_with($a, 'csv=')) $_FILES['csv'] = ['name' => 'x.csv', 'tmp_name' => substr($a, 4), 'error' => UPLOAD_ERR_OK, 'size' => 1];
 }
 require __DIR__ . '/../public/' . $what;
