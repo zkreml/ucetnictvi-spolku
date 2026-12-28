@@ -32,3 +32,5 @@ jobs:
         run: php tests/run.php
       - name: Test stahování z banky
         run: php tests/bank_test.php
+      - name: Test průvodce a ARES
+        run: php tests/pruvodce_test.php

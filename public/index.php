@@ -21,7 +21,7 @@ $st->execute($a); $rows = $st->fetchAll();
 $inc = $exp = 0; foreach ($rows as $r) { $inc += cents($r['income']); $exp += cents($r['expense']); }
 $unrev = (int)$pdo->query('SELECT COUNT(*) FROM entries WHERE reviewed = 0')->fetchColumn();
 head('Peněžní deník'); rec_banner();
-if (!accounts()) echo '<div class="msg err">Nejdřív vyplň údaje spolku a přidej bankovní účet v <a href="settings.php">Nastavení</a>.</div>';
+if (!accounts()) echo '<div class="msg err">Nejdřív vyplň údaje spolku a přidej bankovní účet v <a href="pruvodce.php">průvodci nastavením</a>.</div>';
 // zůstatky účtů
 echo '<p>';
 foreach ($pdo->query('SELECT a.name, a.number, COALESCE(SUM(e.income),0) i, COALESCE(SUM(e.expense),0) x FROM accounts a LEFT JOIN entries e ON e.account_id = a.id GROUP BY a.id, a.name, a.number ORDER BY a.id') as $r)

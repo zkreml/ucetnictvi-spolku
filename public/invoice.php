@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/lib.php'; require_login();
+require __DIR__ . '/lib.php'; require_once __DIR__ . '/ares_lib.php'; require_login();
 $pdo = db(); $id = (int)($_GET['id'] ?? 0); $err = '';
 $inv = ['number' => '', 'issue_date' => date('Y-m-d'), 'due_date' => date('Y-m-d', strtotime('+' . (int)setting('due_days') . ' days')), 'cust_name' => '', 'cust_addr' => '', 'cust_ico' => '', 'note' => '', 'cancelled' => 0, 'pay_account' => ''];
 $items = [['descr' => '', 'qty' => 1, 'unit' => '', 'unit_price' => '']];
@@ -79,6 +79,7 @@ if (isset($_GET['sent'])) echo '<div class="msg">Faktura odeslána.</div>';
 <div><label>Vystaveno</label><input type="date" name="issue_date" value="<?= h($inv['issue_date']) ?>"></div>
 <div><label>Splatnost</label><input type="date" name="due_date" value="<?= h($inv['due_date']) ?>"></div></div>
 <label>Kontakt (vyplní odběratele)</label><select id="ct" onchange="var o=this.selectedOptions[0];if(o.value){var f=this.form;f.cust_name.value=o.dataset.n;f.cust_addr.value=o.dataset.a;f.cust_ico.value=o.dataset.i}"><option value="">– vybrat –</option><?php foreach ($pdo->query('SELECT * FROM contacts ORDER BY name') as $c) echo '<option value="' . $c['id'] . '" data-n="' . h($c['name']) . '" data-a="' . h($c['addr']) . '" data-i="' . h($c['ico']) . '">' . h($c['name']) . '</option>'; ?></select>
+<?= ares_box(['name' => 'cust_name', 'addr' => 'cust_addr', 'ico' => 'cust_ico'], false, 'Nebo najít firmu v ARES podle IČO nebo názvu') ?>
 <label>Odběratel (jméno / firma)</label><input name="cust_name" value="<?= h($inv['cust_name']) ?>" style="width:100%" required>
 <div class="row"><div style="flex:1"><label>Adresa</label><input name="cust_addr" value="<?= h($inv['cust_addr']) ?>" style="width:100%"></div><div><label>IČO</label><input name="cust_ico" value="<?= h($inv['cust_ico']) ?>"></div></div>
 <h3>Položky</h3>

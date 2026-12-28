@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/lib.php'; require_login();
+require __DIR__ . '/lib.php'; require_once __DIR__ . '/ares_lib.php'; require_login();
 $pdo = db(); $ok = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acc_action'])) {   // správa bankovních účtů
     csrf_check();
@@ -38,6 +38,8 @@ if (isset($_GET['err'])) echo '<div class="msg err">Logo musí být PNG, JPG neb
 $labels = ['org' => 'Název spolku', 'ico' => 'IČO', 'dic' => 'DIČ (nepovinné, jen pokud ho spolek má)', 'address' => 'Sídlo', 'court' => 'Spisová značka (např. L 12345 vedená u Krajského soudu v Plzni)', 'bank_account' => 'Číslo účtu pro faktury (včetně kódu banky, např. 123456789/0600)', 'bank_code' => 'Kód banky (doplní se k číslům účtů při tvorbě faktur)', 'iban' => 'IBAN (nechat prázdné – počítá se z čísla účtu)', 'invoice_note' => 'Poznámka v patičce faktury', 'due_days' => 'Splatnost (dny)', 'email' => 'E-mail na fakturách (zobrazí se na faktuře, kam má zákazník odpovědět)', 'copy_to' => 'Kopie odeslaných faktur na (nepovinné, jinak na e-mail výše)', 'signer_name' => 'Jméno podepisující osoby (na potvrzení o daru)', 'signer_role' => 'Funkce podepisující osoby', 'phone' => 'Telefon', 'web' => 'Web'];
 ?>
 <form method="post" enctype="multipart/form-data" style="max-width:640px"><?= csrf_field() ?>
+<p><a href="pruvodce.php">Průvodce nastavením</a></p>
+<?= ares_box(['name' => 'org', 'ico' => 'ico', 'dic' => 'dic', 'addr' => 'address', 'court' => 'court', 'signer' => 'signer_name', 'signer_role' => 'signer_role'], true) ?>
 <?php foreach ($labels as $k => $t) echo '<label>' . h($t) . '</label><input name="' . $k . '" value="' . h(setting($k)) . '" style="width:100%">'; ?>
 <label>Logo na fakturách (PNG / JPG / SVG, do 1 MB)</label>
 <?php if (logo_uri()) echo '<p><img src="' . logo_uri() . '" style="max-height:64px;background:#fff;padding:4px;border:1px solid var(--ln)"> <label style="display:inline"><input type="checkbox" name="logo_del" value="1"> smazat logo</label></p>'; ?>

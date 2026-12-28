@@ -11,6 +11,7 @@ Jednoduchá webová aplikace (PHP + MySQL/MariaDB) pro **jednoduché účetnictv
 - **Import z banky** z CSV exportu **Moneta** a automatické stažení plateb přes **Moneta API** (jen čtení; jiné banky zatím ne, viz níže). Duplicity se hlídají podle bankovní reference, ruční záznamy se spárují podle částky a data, platby s variabilním symbolem se spárují s fakturami.
 - **Faktury** s QR platbou, PDF, odeslání e-mailem, pravidelné faktury (cron).
 - **Potvrzení o daru** (PDF), kontakty, ceník.
+- **Průvodce prvním nastavením** a doplnění údajů z veřejného registru **ARES** podle IČO nebo názvu (spolek, kontakty, faktury). Do ARES se posílá jen hledané IČO nebo název.
 - **Import výplat ze Stripe** (přepíše čistou výplatu na hrubou částku a doplní poplatky).
 - **Přílohy** k záznamům a **bankovní výpisy** po měsících.
 - **Výkaz** příjmů a výdajů za rok, **Podklady (ZIP)**: deník CSV, doklady, faktury, výpisy.
@@ -27,7 +28,7 @@ Jednoduchá webová aplikace (PHP + MySQL/MariaDB) pro **jednoduché účetnictv
 
 ## Požadavky
 
-PHP 8.1+ (testováno 8.3) s rozšířeními `pdo_mysql` (nebo `pdo_sqlite`), `mbstring`, `zip`, `gd` nebo `imagick` pro PDF; MySQL / MariaDB; Composer (jen kvůli PDF a e-mailům).
+PHP 8.1+ (testováno 8.3) s rozšířeními `pdo_mysql` (nebo `pdo_sqlite`), `mbstring`, `curl` (ARES a API banky), `zip`, `gd` nebo `imagick` pro PDF; MySQL / MariaDB; Composer (jen kvůli PDF a e-mailům).
 
 ## Instalace
 
@@ -38,7 +39,7 @@ PHP 8.1+ (testováno 8.3) s rozšířeními `pdo_mysql` (nebo `pdo_sqlite`), `mb
    - Jinde: zkopíruj `public/config.sample.php` jako `public/config.local.php` a vyplň přístup k databázi. Nebo nastav proměnné prostředí `UCTO_DSN`, `UCTO_USER`, `UCTO_PASS`.
    Tabulky se vytvoří samy při prvním otevření.
 4. Otevři web, vytvoř účet (heslo min. 12 znaků). Registrace se pak sama vypne.
-5. V **Nastavení** vyplň údaje spolku (název, IČO, sídlo, spisová značka, číslo účtu, kód banky) a **přidej bankovní účty**. Čísla účtů zadávej bez kódu banky.
+5. Spustí se **průvodce**: zadej IČO a údaje spolku se doplní z ARES, pak přidej bankovní účty a podepisující osobu. Kroky jdou přeskočit a všechno se dá později změnit v **Nastavení**.
 6. (Doporučeno) zapni **2FA** v Nastavení a omez přístup k webu (VPN, IP, HTTP auth).
 7. Odchozí e-maily: bez nastavení jde pošta přes `mail()` serveru. Pro vlastní schránku zkopíruj `smtp.sample.php` jako `smtp.php` (vedle `public/`, mimo web) a vyplň ji.
 8. Pravidelné faktury a upozornění: cron `0 7 * * * php /cesta/cron_daily.php tvuj@email.cz`.
