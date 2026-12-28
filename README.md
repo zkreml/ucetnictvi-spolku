@@ -8,7 +8,7 @@ Jednoduchá webová aplikace (PHP + MySQL/MariaDB) pro **jednoduché účetnictv
 
 - **Peněžní deník** (cash basis): příjem / výdaj, hlavní × vedlejší (hospodářská) činnost, druh, doklad, ověřeno / k ověření.
 - **Společné výdaje**: podíl na vedlejší činnost v procentech.
-- **Import z banky** z CSV exportu **Moneta** (jiné banky zatím ne, viz níže). Duplicity se hlídají podle bankovní reference, ruční záznamy se spárují podle částky a data, platby s variabilním symbolem se spárují s fakturami.
+- **Import z banky** z CSV exportu **Moneta** a automatické stažení plateb přes **Moneta API** (jen čtení; jiné banky zatím ne, viz níže). Duplicity se hlídají podle bankovní reference, ruční záznamy se spárují podle částky a data, platby s variabilním symbolem se spárují s fakturami.
 - **Faktury** s QR platbou, PDF, odeslání e-mailem, pravidelné faktury (cron).
 - **Potvrzení o daru** (PDF), kontakty, ceník.
 - **Import výplat ze Stripe** (přepíše čistou výplatu na hrubou částku a doplní poplatky).
@@ -20,7 +20,7 @@ Jednoduchá webová aplikace (PHP + MySQL/MariaDB) pro **jednoduché účetnictv
 ## Co zatím neumí
 
 - Bankovní import jen z **Moneta** CSV. Přidat další banku znamená upravit načítání sloupců v `public/import.php` (pull requesty vítány).
-- Žádné API banky, jen CSV.
+- API banky jen **Moneta** (klientský token „pouze náhled“). Ostatní banky jen přes CSV.
 - Majetek, odpisy, závazky a pohledávky, pokladna, podvojné účetnictví.
 - Nehlídá DPH (identifikovaná osoba, plátce). Faktury mají jen poznámku v patičce.
 - Otestováno v praxi na jednom malém spolku a na PHP 8.3.
@@ -46,6 +46,7 @@ PHP 8.1+ (testováno 8.3) s rozšířeními `pdo_mysql` (nebo `pdo_sqlite`), `mb
 ## Použití v kostce
 
 - **Import z banky:** Moneta Internet Banka → export pohybů (CSV, středník) → menu Import. Nové platby jsou žlutě „k ověření“. Číslo účtu v CSV musí odpovídat účtu v aplikaci.
+- **Stažení z banky (Moneta API, volitelné):** v Internet Bance → Správa API tokenů vytvoř token „Pasivní – pouze náhled“ (jeden na každý účet). Vlož ho v aplikaci na stránce **Banka (API)**, ověří se a uloží do `moneta.php` vedle složky `public/`. Když tam web nemá právo zápisu, vytvoř soubor ručně podle `moneta.sample.php` a nastav `chmod 600`. Zkouška: `php public/bank_sync.php 21 --dry` (nic nezapíše). Naostro `php public/bank_sync.php 14`, cron např. `0 2 * * * php /cesta/public/bank_sync.php 14 --mail=tvuj@email.cz`. Token nikam neposílej a nedávej do gitu. Čísla účtů v aplikaci musí odpovídat účtům v bance. Banka drží historii nejvýš 90 dní.
 - **Doklad:** u výdaje přilož PDF nebo obrázek. Upozornění nahoře ukazuje výdaje bez dokladu.
 - **Faktura je zaplacená**, když je v deníku záznam s dokladem rovným číslu faktury (tlačítko „Zapsat platbu“, nebo import podle VS).
 - **Konec roku:** nahraj měsíční výpisy (Výpisy), vytvoř ZIP (Podklady, `export_zip.php?year=RRRR`), výkaz si ulož do PDF (`report.php?year=RRRR`), pak rok zamkni v Uzávěrce.

@@ -162,7 +162,7 @@ function add_months(string $d, int $m): string {
 }
 function rec_due(): int { $s = db()->prepare('SELECT COUNT(*) FROM recurring WHERE active = 1 AND next_date <= ? AND (`until` IS NULL OR next_date <= `until`)'); $s->execute([date('Y-m-d')]); return (int)$s->fetchColumn(); }
 function rec_banner(): void { if ($n = rec_due()) echo '<div class="msg err">K vystavení: <b>' . $n . '</b> pravidelných faktur – <a href="recurring.php">otevřít</a></div>'; }
-function sub_nav(): void { echo '<p><a class="btn" href="invoice.php">+ Nová faktura</a> <a href="invoices.php">Faktury</a> · <a href="recurring.php">Pravidelné</a> · <a href="contacts.php">Kontakty</a> · <a href="pricelist.php">Ceník</a> · <a href="dary.php">Potvrzení o daru</a> · <a href="stripe.php">Stripe</a> · <a href="vypisy.php">Výpisy</a> · <a href="uzaverka.php">Uzávěrka</a></p>'; }
+function sub_nav(): void { echo '<p><a class="btn" href="invoice.php">+ Nová faktura</a> <a href="invoices.php">Faktury</a> · <a href="recurring.php">Pravidelné</a> · <a href="contacts.php">Kontakty</a> · <a href="pricelist.php">Ceník</a> · <a href="dary.php">Potvrzení o daru</a> · <a href="stripe.php">Stripe</a> · <a href="vypisy.php">Výpisy</a> · <a href="uzaverka.php">Uzávěrka</a> · <a href="bank_sync.php">Banka (API)</a></p>'; }
 function next_number(PDO $pdo, string $date): string {
     // formát RRRR-NN; bere v úvahu i vydané faktury zapsané jen v deníku jako doklad
     $y = substr($date, 0, 4); $max = 0;
