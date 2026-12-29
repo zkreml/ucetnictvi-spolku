@@ -1,0 +1,4 @@
+# Hosting, kde nejde nastavit webový kořen na public/: všechno se obslouží z public/, na ostatní složky (storage, vendor, hesla) se z webu nikdo nedostane.
+# Schválně bez <IfModule>: když server neumí mod_rewrite, radši chyba než zveřejněné soubory.
+RewriteEngine On
+RewriteRule ^(?!public/)(.*)$ public/$1 [L]

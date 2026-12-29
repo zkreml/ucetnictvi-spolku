@@ -1,3 +1,5 @@
+# Výchozí index.html hostingu (např. Cloudron LAMP) nesmí mít přednost před aplikací.
+DirectoryIndex index.php
 Options -Indexes
 <FilesMatch "^(config.*\.php|lib\.php|ares_lib\.php|bank_lib\.php|mailer\.php)$">
   Require all denied

@@ -24,9 +24,11 @@ head('Peněžní deník'); rec_banner();
 if (!accounts()) echo '<div class="msg err">Nejdřív vyplň údaje spolku a přidej bankovní účet v <a href="pruvodce.php">průvodci nastavením</a>.</div>';
 // zůstatky účtů
 echo '<p>';
-foreach ($pdo->query('SELECT a.name, a.number, COALESCE(SUM(e.income),0) i, COALESCE(SUM(e.expense),0) x FROM accounts a LEFT JOIN entries e ON e.account_id = a.id GROUP BY a.id, a.name, a.number ORDER BY a.id') as $r)
-    echo '<b>' . h($r['name']) . '</b> ' . h($r['number']) . ': ' . czk(cents($r['i']) - cents($r['x'])) . ' Kč &nbsp; ';
-echo '</p>';
+foreach ($pdo->query('SELECT a.id, a.name, a.number, COALESCE(SUM(e.income),0) i, COALESCE(SUM(e.expense),0) x FROM accounts a LEFT JOIN entries e ON e.account_id = a.id GROUP BY a.id, a.name, a.number ORDER BY a.id') as $r)
+    echo '<b>' . h($r['name']) . '</b> ' . h($r['number']) . ': ' . czk(opening((int)$r['id']) + cents($r['i']) - cents($r['x'])) . ' Kč &nbsp; ';
+echo '<a class="noprint" href="zustatky.php">zkontrolovat s bankou</a></p>';
+foreach (accounts() as $x) if (($c = balance_checks((int)$x['id'])) && ($c = end($c))['diff'] !== 0)
+    echo '<div class="msg err">' . h($x['name']) . ': deník k ' . date('j. n. Y', strtotime($c['date'])) . ' nesedí s bankou o ' . czk($c['diff']) . ' Kč. <a href="zustatky.php">Zobrazit</a></div>';
 $noatt = (int)$pdo->query("SELECT COUNT(*) FROM entries e WHERE e.expense > 0 AND e.kind <> 'pruchozi' AND NOT EXISTS (SELECT 1 FROM attachments t WHERE t.entry_id = e.id)")->fetchColumn();
 if ($noatt) echo '<div class="msg err">Výdaje bez přiloženého dokladu: ' . $noatt . '. <a href="?noatt=1">Zobrazit</a></div>';
 if ($unrev) echo '<div class="msg err">K ověření: ' . $unrev . ' záznamů (žlutě). <a href="?rev=1">Zobrazit</a></div>';

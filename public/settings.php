@@ -46,6 +46,7 @@ $labels = ['org' => 'Název spolku', 'ico' => 'IČO', 'dic' => 'DIČ (nepovinné
 <input type="file" name="logo" accept=".png,.jpg,.jpeg,.svg">
 <p class="mu">IBAN se pro QR platbu počítá sám z čísla účtu, vyplňuj ho jen když chceš jiný.</p>
 <p><button>Uložit</button></p></form>
+<p><a href="posta.php">Odesílání e-mailů</a> – schránka, zkušební e-mail, pravidelné faktury</p>
 <p><a href="2fa.php">Dvoufázové ověření (2FA)</a> – <?= totp_secret() !== '' ? 'zapnuto' : 'vypnuto' ?></p>
 <h3>Účty</h3>
 <p class="mu">Číslo účtu zadej bez kódu banky (ten je v nastavení výše). Import z banky páruje platby podle tohoto čísla. Účet, na kterém už jsou záznamy, nejde smazat.</p>

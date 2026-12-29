@@ -13,7 +13,7 @@ ok($q('SELECT COUNT(*) c FROM pricelist')[0]['c'] == 0, 'ceník je prázdný (ž
 ok($q("SELECT v FROM settings WHERE k = 'ico'") === [], 'IČO není předvyplněné');
 
 echo "stránky se vykreslí…\n";
-foreach (['index.php', 'entry.php', 'import.php', 'invoices.php', 'report.php', 'settings.php', 'vypisy.php', 'uzaverka.php', 'dary.php', 'stripe.php', 'contacts.php', 'pricelist.php', 'recurring.php'] as $p) {
+foreach (['index.php', 'entry.php', 'import.php', 'invoices.php', 'report.php', 'settings.php', 'vypisy.php', 'uzaverka.php', 'zustatky.php', 'dary.php', 'stripe.php', 'contacts.php', 'pricelist.php', 'recurring.php'] as $p) {
     $o = page($p);
     ok(!preg_match('/Fatal error|Parse error|Warning:|Notice:|Deprecated:/', $o) && str_contains($o, '<html'), "$p se vykreslí bez chyby");
 }
@@ -49,6 +49,23 @@ page('import.php', 'post=' . json_encode(['from' => "$y-01-01"]), "csv=$csv");
 $f = $q("SELECT * FROM entries WHERE doc = '$y-01'"); $dar = $q("SELECT * FROM entries WHERE doc = 'dar k $y-01'");
 ok(count($f) === 1 && (float)$f[0]['income'] === 300.0 && $f[0]['kind'] === 'sluzby', 'platba s VS se spáruje s fakturou na částku faktury');
 ok(count($dar) === 1 && (float)$dar[0]['income'] === 50.0, 'přeplatek je zapsaný jako dar');
+
+echo "kontrola zůstatku…\n";
+$bal = fn(array $d) => page('zustatky.php', 'post=' . json_encode($d + ['acc' => 1])); $z = fn() => page('zustatky.php');
+$bal(['check' => 1, 'date' => "$y-03-31", 'amount' => '369,50']);
+if ("$y-03-31" > date('Y-m-d')) echo "  (datum v budoucnosti, část testu přeskočena)\n"; else {
+ok(str_contains($z(), '<b>sedí</b>') && !str_contains(page('index.php'), 'nesedí s bankou'), 'deník 500 − 120,50 − 10 = 369,50 sedí');
+$bal(['check' => 1, 'date' => "$y-03-31", 'amount' => '490']); $o = $z();
+ok(str_contains($o, '<b>nesedí</b>') && str_contains($o, 'v deníku navíc') && str_contains($o, 'Hosting'), 'rozdíl 120,50 ukáže na výdaj, který banka nemá');
+ok(str_contains(page('index.php'), 'nesedí s bankou o 120,50'), 'upozornění v deníku');
+$bal(['check' => 1, 'date' => "$y-03-31", 'amount' => "-630,5"]); ok(str_contains($z(), 'příjem místo výdaje'), 'záměna příjmu a výdaje');
+$bal(['check' => 1, 'date' => "$y-03-31", 'amount' => "10\u{a0}369,50 Kč"]); ok(str_contains($z(), 'vyplň níže počáteční stav'), 'nabídne počáteční stav, bere i tvrdou mezeru a Kč');
+$bal(['opening' => 1, 'amount' => '10 000']); ok(str_contains($z(), '<b>sedí</b>') && str_contains(page('index.php'), '10 369,50'), 'počáteční stav se započítá i do zůstatku v deníku');
+ok(count($q('SELECT * FROM balances')) === 1, 'stejný den se přepíše, ne zdvojí');
+ok(str_contains($bal(['check' => 1, 'date' => "$y-02-31", 'amount' => '1']), 'Neplatné datum') && str_contains($bal(['check' => 1, 'date' => "$y-01-31", 'amount' => '1.2.3']), 'správný tvar'), 'nesmyslné datum a částka neprojdou');
+$q("INSERT INTO entries (entry_date, doc, descr, account_id, income, expense, activity, kind, taxable) VALUES ('$y-02-01', '', 'dříve', 1, 5, 0, 'hlavni', 'dar', 0)");
+$bal(['check' => 1, 'date' => "$y-02-28", 'amount' => '10000']); ok(str_contains($z(), 'stejný rozdíl jako minule'), 'starý rozdíl se podruhé nehlásí jako nová chyba');
+$q("DELETE FROM entries WHERE descr = 'dříve'"); $q('DELETE FROM balances'); $q("DELETE FROM settings WHERE k = 'opening_1'"); }
 
 echo "uzávěrka…\n";
 page('uzaverka.php', 'post=' . json_encode(['lock_until' => "$y-03-31"]));

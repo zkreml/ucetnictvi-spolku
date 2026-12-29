@@ -27,6 +27,7 @@ function cfg(): array {
     if ($c) return $c;
     $c = ['dsn' => '', 'user' => '', 'pass' => '', 'org' => ''];
     if (getenv('UCTO_DSN')) { $c['dsn'] = (string)getenv('UCTO_DSN'); $c['user'] = (string)getenv('UCTO_USER'); $c['pass'] = (string)getenv('UCTO_PASS'); }   // Docker / testy
+    elseif (is_file(__DIR__ . '/../config.local.php')) $c = array_merge($c, require __DIR__ . '/../config.local.php');   // zapisuje instalace.php
     elseif (is_file(__DIR__ . '/config.local.php')) $c = array_merge($c, require __DIR__ . '/config.local.php');
     elseif (getenv('CLOUDRON_MYSQL_HOST')) {
         $c['dsn'] = 'mysql:host=' . getenv('CLOUDRON_MYSQL_HOST') . ';port=' . (getenv('CLOUDRON_MYSQL_PORT') ?: '3306')
@@ -37,12 +38,26 @@ function cfg(): array {
     return $c;
 }
 
+/** Obsah konfiguračního souboru bez hesla (k ručnímu vytvoření). */
+function config_php(array $c): string { if (isset($c['pass'])) $c['pass'] = 'HESLO'; return "<?php return " . var_export($c, true) . ";\n"; }
+/** Uloží konfiguraci (hesla, tokeny) vedle složky public/, tedy mimo web, s právy 600. */
+function save_config(string $name, array $c): bool {
+    $f = dirname(__DIR__) . '/' . $name; $tmp = $f . '.' . bin2hex(random_bytes(6)) . '.php';
+    $old = umask(0077);
+    $ok = @file_put_contents($tmp, "<?php return " . var_export($c, true) . ";\n") !== false && @chmod($tmp, 0600) && @rename($tmp, $f);
+    umask($old);
+    if (!$ok) { @unlink($tmp); return false; }
+    if (function_exists('opcache_invalidate')) @opcache_invalidate($f, true);
+    return true;
+}
+
 function db(): PDO {
     static $p = null;
     if ($p) return $p;
     $c = cfg();
-    if ($c['dsn'] === '') { http_response_code(500); exit('Chybí konfigurace databáze (config.local.php).'); }
-    $p = new PDO($c['dsn'], $c['user'], $c['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+    if ($c['dsn'] === '') { if (PHP_SAPI !== 'cli') header('Location: instalace.php'); exit("Není nastavená databáze, otevři aplikaci v prohlížeči.\n"); }
+    try { $p = new PDO($c['dsn'], $c['user'], $c['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]); }
+    catch (PDOException $e) { error_log('ucetnictvi: databáze: ' . $e->getMessage()); if (PHP_SAPI !== 'cli') { http_response_code(503); header('Content-Type: text/plain; charset=utf-8'); } exit("Databáze teď neodpovídá. Zkus to za chvíli, podrobnosti jsou v logu serveru.\n"); }
     install($p);
     return $p;
 }
@@ -74,6 +89,7 @@ function install(PDO $p): void {
     foreach (['auto_send' => 'TINYINT NOT NULL DEFAULT 0', 'until' => 'DATE NULL'] as $col => $def) { try { $p->query("SELECT `$col` FROM recurring LIMIT 0"); } catch (PDOException $e) { $p->exec("ALTER TABLE recurring ADD COLUMN `$col` $def"); } }
     foreach (['invoice_items', 'recurring_items'] as $t) { try { $p->query("SELECT unit FROM $t LIMIT 0"); } catch (PDOException $e) { $p->exec("ALTER TABLE $t ADD COLUMN unit VARCHAR(20) NOT NULL DEFAULT ''"); } }
     $p->exec("CREATE TABLE IF NOT EXISTS attachments (id $pk, entry_id INT NOT NULL, filename VARCHAR(200) NOT NULL, stored_name VARCHAR(64) NOT NULL)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS balances (id $pk, account_id INT NOT NULL, bal_date DATE NOT NULL, amount DECIMAL(14,2) NOT NULL, UNIQUE (account_id, bal_date))$tail");
     $p->exec("CREATE TABLE IF NOT EXISTS statements (id $pk, account_id INT NOT NULL, period CHAR(7) NOT NULL, filename VARCHAR(200) NOT NULL, stored_name VARCHAR(64) NOT NULL, uploaded_at DATETIME NOT NULL)$tail");
 }
 
@@ -149,7 +165,7 @@ button,.btn,a.btn,a.btn:visited{background:var(--ac);color:var(--bt);font-weight
 label{display:block;margin:8px 0 2px;color:var(--mu)}.lnk{background:none;border:0;color:var(--ac);text-decoration:underline;cursor:pointer;font:inherit;padding:0}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.msg{background:var(--ok);padding:8px 12px;border-radius:4px;margin:8px 0}
 .err{background:var(--wa)}.mu{color:var(--mu)}@media print{header,.noprint{display:none}main{padding:0}}
 @media(max-width:700px){table{font-size:12px}}
-</style></head><body><header><b>' . h(setting('org') ?: 'Účetnictví spolku') . '</b>';
+</style></head><body><header><b>' . h((cfg()['dsn'] !== '' ? setting('org') : '') ?: 'Účetnictví spolku') . '</b>';
     if (!empty($_SESSION['uid'])) {
         foreach ($nav as $u => $t) echo '<a href="' . $u . '"' . ($u === $self ? ' class="on"' : '') . '>' . h($t) . '</a>';
         echo '<span style="flex:1"></span><a href="login.php?out=1">Odhlásit</a>';
@@ -162,7 +178,7 @@ function add_months(string $d, int $m): string {
 }
 function rec_due(): int { $s = db()->prepare('SELECT COUNT(*) FROM recurring WHERE active = 1 AND next_date <= ? AND (`until` IS NULL OR next_date <= `until`)'); $s->execute([date('Y-m-d')]); return (int)$s->fetchColumn(); }
 function rec_banner(): void { if ($n = rec_due()) echo '<div class="msg err">K vystavení: <b>' . $n . '</b> pravidelných faktur – <a href="recurring.php">otevřít</a></div>'; }
-function sub_nav(): void { echo '<p><a class="btn" href="invoice.php">+ Nová faktura</a> <a href="invoices.php">Faktury</a> · <a href="recurring.php">Pravidelné</a> · <a href="contacts.php">Kontakty</a> · <a href="pricelist.php">Ceník</a> · <a href="dary.php">Potvrzení o daru</a> · <a href="stripe.php">Stripe</a> · <a href="vypisy.php">Výpisy</a> · <a href="uzaverka.php">Uzávěrka</a> · <a href="bank_sync.php">Banka (API)</a></p>'; }
+function sub_nav(): void { echo '<p><a class="btn" href="invoice.php">+ Nová faktura</a> <a href="invoices.php">Faktury</a> · <a href="recurring.php">Pravidelné</a> · <a href="contacts.php">Kontakty</a> · <a href="pricelist.php">Ceník</a> · <a href="dary.php">Potvrzení o daru</a> · <a href="stripe.php">Stripe</a> · <a href="vypisy.php">Výpisy</a> · <a href="zustatky.php">Kontrola zůstatku</a> · <a href="uzaverka.php">Uzávěrka</a> · <a href="bank_sync.php">Banka (API)</a></p>'; }
 function next_number(PDO $pdo, string $date): string {
     // formát RRRR-NN; bere v úvahu i vydané faktury zapsané jen v deníku jako doklad
     $y = substr($date, 0, 4); $max = 0;
@@ -204,6 +220,24 @@ function foot(): void { echo '</main></body></html>'; }
 /** Uzávěrka: do tohoto data (včetně) se nesmí zapisovat. */
 function lock_until(): string { return db_setting('lock_until'); }
 function is_locked(string $d): bool { $l = lock_until(); return $l !== '' && $d !== '' && $d <= $l; }
+/** Částka zadaná člověkem („12 345,67“, „-50“) v haléřích, nebo null. */
+function parse_amount(string $s): ?int {
+    $s = str_replace(['−', ','], ['-', '.'], preg_replace('/[\s\x{00A0}\x{202F}]|Kč/u', '', $s) ?? '');
+    return preg_match('/^-?\d{1,11}(\.\d{1,2})?$/', $s) ? (int)round((float)$s * 100) : null;
+}
+/** Počáteční stav účtu v haléřích (peníze na účtu před prvním záznamem v deníku). */
+function opening(int $acc): int { return (int)db_setting('opening_' . $acc); }
+/** Kontroly zůstatku účtu od nejstarší: bank/book/diff v haléřích, new = o kolik se rozdíl změnil od minulé kontroly. */
+function balance_checks(int $acc): array {
+    $st = db()->prepare('SELECT id, bal_date, amount FROM balances WHERE account_id = ? ORDER BY bal_date'); $st->execute([$acc]); $o = []; $prev = 0;
+    $sum = db()->prepare('SELECT COALESCE(SUM(income), 0) i, COALESCE(SUM(expense), 0) x FROM entries WHERE account_id = ? AND entry_date <= ?');
+    foreach ($st->fetchAll() as $b) {
+        $sum->execute([$acc, $b['bal_date']]); $s = $sum->fetch(); $sum->closeCursor();
+        $bank = cents($b['amount']); $book = opening($acc) + cents($s['i']) - cents($s['x']); $diff = $bank - $book;
+        $o[] = ['id' => (int)$b['id'], 'date' => (string)$b['bal_date'], 'bank' => $bank, 'book' => $book, 'diff' => $diff, 'new' => $diff - $prev]; $prev = $diff;
+    }
+    return $o;
+}
 function accounts(): array { return db()->query('SELECT * FROM accounts ORDER BY id')->fetchAll(); }
 
 // Vystaví fakturu z pravidelné šablony a posune další datum. Vrací id nové faktury.

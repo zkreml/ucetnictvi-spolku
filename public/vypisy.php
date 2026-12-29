@@ -66,3 +66,4 @@ if ($err) echo '<div class="msg err">' . h($err) . '</div>';
 <form method="post" style="display:inline" onsubmit="return confirm('Smazat výpis?')"><?= csrf_field() ?><button class="lnk" name="del" value="<?= (int)$r['id'] ?>">smazat</button></form>
 <?php else: ?><span class="mu">chybí</span><?php endif; ?></td><?php endforeach; ?></tr><?php endforeach; ?></table>
 <?php
+foot();

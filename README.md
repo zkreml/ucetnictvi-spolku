@@ -15,6 +15,7 @@ Jednoduchá webová aplikace (PHP + MySQL/MariaDB) pro **jednoduché účetnictv
 - **Import výplat ze Stripe** (přepíše čistou výplatu na hrubou částku a doplní poplatky).
 - **Přílohy** k záznamům a **bankovní výpisy** po měsících.
 - **Výkaz** příjmů a výdajů za rok, **Podklady (ZIP)**: deník CSV, doklady, faktury, výpisy.
+- **Kontrola zůstatku**: opíšeš zůstatek z výpisu a aplikace ukáže, jestli deník sedí s bankou, a když ne, co je nejspíš špatně.
 - **Uzávěrka období**: po předání podkladů účetní zamkneš rok.
 - Přihlášení heslem, volitelně 2FA (TOTP).
 
@@ -28,21 +29,28 @@ Jednoduchá webová aplikace (PHP + MySQL/MariaDB) pro **jednoduché účetnictv
 
 ## Požadavky
 
-PHP 8.1+ (testováno 8.3) s rozšířeními `pdo_mysql` (nebo `pdo_sqlite`), `mbstring`, `curl` (ARES a API banky), `zip`, `gd` nebo `imagick` pro PDF; MySQL / MariaDB; Composer (jen kvůli PDF a e-mailům).
+PHP 8.1+ (testováno 8.3) s rozšířeními `pdo_mysql` (nebo `pdo_sqlite`), `mbstring`, `curl` (ARES a API banky), `zip`, `gd` nebo `imagick` pro PDF; MySQL / MariaDB.
 
 ## Instalace
 
-1. Nahraj obsah repozitáře na server. **Webový kořen musí být složka `public/`.** Složky `storage/` (přílohy) a `vendor/` mají být mimo web.
-2. V kořeni projektu: `composer install --no-dev` (nainstaluje dompdf a PHPMailer).
-3. Databáze:
-   - Cloudron (aplikace LAMP): proměnné `CLOUDRON_MYSQL_*` se načtou samy.
-   - Jinde: zkopíruj `public/config.sample.php` jako `public/config.local.php` a vyplň přístup k databázi. Nebo nastav proměnné prostředí `UCTO_DSN`, `UCTO_USER`, `UCTO_PASS`.
-   Tabulky se vytvoří samy při prvním otevření.
-4. Otevři web, vytvoř účet (heslo min. 12 znaků). Registrace se pak sama vypne.
-5. Spustí se **průvodce**: zadej IČO a údaje spolku se doplní z ARES, pak přidej bankovní účty a podepisující osobu. Kroky jdou přeskočit a všechno se dá později změnit v **Nastavení**.
-6. (Doporučeno) zapni **2FA** v Nastavení a omez přístup k webu (VPN, IP, HTTP auth).
-7. Odchozí e-maily: bez nastavení jde pošta přes `mail()` serveru. Pro vlastní schránku zkopíruj `smtp.sample.php` jako `smtp.php` (vedle `public/`, mimo web) a vyplň ji.
-8. Pravidelné faktury a upozornění: cron `0 7 * * * php /cesta/cron_daily.php tvuj@email.cz`.
+Stáhni **ZIP `ucetnictvi-spolku-vX.Y.Z.zip` z [vydání](https://github.com/zkreml/ucetnictvi-spolku/releases)**. Jsou v něm i potřebné knihovny, terminál nepotřebuješ. (Archivy „Source code“ knihovny neobsahují.)
+
+**Cloudron:** nainstaluj aplikaci LAMP, ve File manageru nahraj ZIP přímo do `/app/data` (tam, kde vidíš složku `public`, dovnitř nevstupuj). Rozbal ho tam a existující soubory přepiš. Databáze i pošta se nastaví samy. Kdyby se ještě chvíli ukazovala výchozí stránka Cloudronu, počkej minutu a obnov ji.
+
+**Webhosting:** rozbal ZIP do složky webu a založ prázdnou databázi MySQL / MariaDB. Webový kořen nastav na složku `public/`. Když to hosting neumí, na Apache to vyřeší přiložený `.htaccess`. Na jiném serveru (např. nginx) musí být kořenem `public/`, jinak by byly z webu dostupné přílohy a hesla.
+
+Pak otevři web:
+
+1. **Databáze:** vyplň přístup z administrace hostingu (na Cloudronu se přeskočí).
+2. **Účet:** jméno a heslo (min. 12 znaků). Registrace se pak sama vypne, takže to udělej hned po nahrání.
+3. **Průvodce:** zadej IČO a údaje spolku se doplní z ARES, pak přidej bankovní účty a podepisující osobu. Kroky jdou přeskočit a všechno se dá později změnit v **Nastavení**.
+4. **Pošta:** v Nastavení → Odesílání e-mailů pošli zkušební e-mail, případně vyplň vlastní schránku.
+5. (Doporučeno) zapni **2FA** a omez přístup k webu (VPN, IP, HTTP auth).
+6. Pravidelné faktury a upozornění potřebují cron, přesný řádek najdeš na stránce Odesílání e-mailů.
+
+**Aktualizace:** zálohuj databázi a složku `storage/`, pak nahraj a rozbal nový ZIP přes starý. Nastavení, hesla a přílohy v ZIPu nejsou, takže zůstanou. Nové tabulky se v databázi vytvoří samy. Změny se můžou projevit až po minutě, než si PHP načte nové soubory.
+
+**Z gitu:** `composer install --no-dev`. Databázi jde nastavit i proměnnými `UCTO_DSN`, `UCTO_USER`, `UCTO_PASS`. ZIP sestaví `sh sestav-zip.sh`.
 
 ## Použití v kostce
 
@@ -50,7 +58,7 @@ PHP 8.1+ (testováno 8.3) s rozšířeními `pdo_mysql` (nebo `pdo_sqlite`), `mb
 - **Stažení z banky (Moneta API, volitelné):** v Internet Bance → Správa API tokenů vytvoř token „Pasivní – pouze náhled“ (jeden na každý účet). Vlož ho v aplikaci na stránce **Banka (API)**, ověří se a uloží do `moneta.php` vedle složky `public/`. Když tam web nemá právo zápisu, vytvoř soubor ručně podle `moneta.sample.php` a nastav `chmod 600`. Zkouška: `php public/bank_sync.php 21 --dry` (nic nezapíše). Naostro `php public/bank_sync.php 14`, cron např. `0 2 * * * php /cesta/public/bank_sync.php 14 --mail=tvuj@email.cz`. Token nikam neposílej a nedávej do gitu. Čísla účtů v aplikaci musí odpovídat účtům v bance. Banka drží historii nejvýš 90 dní.
 - **Doklad:** u výdaje přilož PDF nebo obrázek. Upozornění nahoře ukazuje výdaje bez dokladu.
 - **Faktura je zaplacená**, když je v deníku záznam s dokladem rovným číslu faktury (tlačítko „Zapsat platbu“, nebo import podle VS).
-- **Konec roku:** nahraj měsíční výpisy (Výpisy), vytvoř ZIP (Podklady, `export_zip.php?year=RRRR`), výkaz si ulož do PDF (`report.php?year=RRRR`), pak rok zamkni v Uzávěrce.
+- **Konec roku:** nahraj měsíční výpisy (Výpisy), vytvoř ZIP (Podklady, `export_zip.php?year=RRRR`), výkaz si ulož do PDF (`report.php?year=RRRR`), ověř zůstatky účtů k 31. 12. (Kontrola zůstatku), pak rok zamkni v Uzávěrce.
 - **Zálohy:** zálohuj databázi **i** složku `storage/`. Bez ní přijdeš o přílohy a výpisy.
 
 ## Bezpečnost

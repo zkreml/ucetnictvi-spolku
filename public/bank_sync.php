@@ -55,3 +55,4 @@ if ($err) echo '<div class="msg err">' . h($err) . '</div>';
 <form method="post" class="row" autocomplete="off"><?= csrf_field() ?>
 <div><label>Nový token</label><input type="password" name="token" autocomplete="new-password" required></div>
 <div><button name="add_token" value="1">Ověřit a uložit</button></div></form>
+<?php foot();

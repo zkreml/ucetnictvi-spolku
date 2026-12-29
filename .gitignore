@@ -8,3 +8,5 @@ seed_rows.json
 *.bak
 .DS_Store
 /moneta.php
+/config.local.php
+/sestaveni/

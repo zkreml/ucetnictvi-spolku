@@ -103,12 +103,7 @@ function moneta_tokens(): array {
 
 /** Uloží tokeny do moneta.php vedle složky public/ (mimo web, práva 600). */
 function moneta_save(array $tokens): void {
-    $f = __DIR__ . '/../moneta.php'; $tmp = $f . '.tmp';
-    $old = umask(0077);
-    $ok = @file_put_contents($tmp, "<?php return ['tokens' => " . var_export(array_values($tokens), true) . "];\n") !== false && @chmod($tmp, 0600) && @rename($tmp, $f);
-    umask($old);
-    if (!$ok) { @unlink($tmp); throw new RuntimeException('Token nejde uložit: web nemá právo zápisu do složky ' . dirname(__DIR__) . '. Vytvoř moneta.php ručně.'); }
-    if (function_exists('opcache_invalidate')) @opcache_invalidate($f, true);
+    if (!save_config('moneta.php', ['tokens' => array_values($tokens)])) throw new RuntimeException('Token nejde uložit: web nemá právo zápisu do složky ' . dirname(__DIR__) . '. Vytvoř moneta.php ručně.');
 }
 
 /** Ověří token u banky a přidá ho. Vrací čísla účtů, které token vidí. */
@@ -129,7 +124,7 @@ function moneta_get(string $path, string $token, array $q = []): array {
     $ch = curl_init(MONETA_BASE . $path . ($q ? '?' . http_build_query($q) : ''));
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_CONNECTTIMEOUT => 10,
         CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token, 'Accept: application/json', 'Cache-Control: no-cache']]);
-    $body = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); $cerr = curl_error($ch); curl_close($ch);
+    $body = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); $cerr = curl_error($ch);
     if ($body === false) throw new RuntimeException('Banka není dostupná: ' . $cerr);
     $j = json_decode((string)$body, true);
     if ($code === 401 || $code === 403) throw new RuntimeException("Banka odmítla token (HTTP $code): vypršel, nebo nemá práva. Vytvoř nový v Internet Bance a vlož ho na stránce Banka.");

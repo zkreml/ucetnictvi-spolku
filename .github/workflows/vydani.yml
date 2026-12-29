@@ -1,0 +1,29 @@
+name: Vydání
+
+# Po pushnutí tagu v* sestaví ZIP s knihovnami a přiloží ho k vydání.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'   # nejnižší podporovaná verze, ať knihovny fungují všude
+          extensions: mbstring, zip, gd, dom
+          coverage: none
+      - name: Sestavit ZIP
+        run: sh sestav-zip.sh "$GITHUB_REF_NAME"
+      - name: Přiložit k vydání
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes "Pro instalaci stáhni přiložený ZIP ucetnictvi-spolku-$GITHUB_REF_NAME.zip. Archivy Source code neobsahují potřebné knihovny."
+          gh release upload "$GITHUB_REF_NAME" sestaveni/*.zip --clobber

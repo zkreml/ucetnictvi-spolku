@@ -22,7 +22,7 @@ function ares_call(string $path, ?array $post = null): ?array {
         $ch = curl_init(ARES_BASE . $path);
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 12, CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/json']]);
         if ($post !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($post, JSON_UNESCAPED_UNICODE));
-        $body = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+        $body = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     }
     $j = json_decode((string)$body, true);
     if ($code === 404) return null;

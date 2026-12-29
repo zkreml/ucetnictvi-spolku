@@ -82,6 +82,7 @@ if ($k === 1): ?>
 <h3>Doporučujeme</h3><ul>
 <li><a href="2fa.php">Zapnout dvoufázové ověření</a> <?= totp_secret() !== '' ? '(zapnuto)' : '– v aplikaci jsou jména dárců a pohyby na účtu' ?></li>
 <?php if (setting('bank_code') === '0600') echo '<li><a href="bank_sync.php">Napojit Monetu</a>, platby se pak stahují samy</li>'; ?>
+<li><a href="posta.php">Vyzkoušet odesílání e-mailů</a>, ať jdou posílat faktury</li>
 <li>Pravidelně zálohovat databázi a složku <code>storage</code></li></ul>
 <p><a class="btn" href="index.php">Otevřít deník</a></p>
 <?php endif; echo '</div>'; foot();
