@@ -1,0 +1,35 @@
+# Forgejo: po pushnutí tagu v* sestaví ZIP s knihovnami a přiloží ho k vydání. Pro starší tag jde spustit ručně (Akce → Vydání).
+# Díky složce .forgejo/workflows Forgejo nespouští .github/workflows, ty patří GitHubu (testy).
+name: Vydání
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag, např. v0.4.0
+        required: true
+        type: string
+
+jobs:
+  zip:
+    runs-on: ucto   # vlastní runner jen pro tohle repo (potřebuje git, zip, composer, php-cli s curl, mbstring a xml)
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: sh
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Stáhnout zdrojový kód
+        run: |
+          rm -rf kod nastroj
+          git clone -q --depth 1 --branch "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" kod
+          git clone -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" nastroj
+      - name: Sestavit ZIP
+        run: sh kod/sestav-zip.sh "$TAG"
+      - name: Přiložit k vydání
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: php nastroj/.forgejo/prilozit.php kod/sestaveni/*.zip
