@@ -68,6 +68,11 @@ php tests/run.php
 
 Používá dočasnou SQLite databázi, nepotřebuje nic nainstalovat. Kontroluje vykreslení stránek, import z banky (duplicity, blokace, vlastní převody), párování faktur podle VS a uzávěrku.
 
+## Kde je kód a kam hlásit chyby
+
+- Hlavní repozitář: [git.oscloud.cz/archos/ucetnictvi-spolku](https://git.oscloud.cz/archos/ucetnictvi-spolku)
+- Chyby a nápady: [issues na GitHubu](https://github.com/zkreml/ucetnictvi-spolku/issues). GitHub je zrcadlo, běží na něm i automatické testy.
+
 ## Licence
 
 [GNU AGPL-3.0](LICENSE). Kdo aplikaci upraví a nabízí ji ostatním jako službu, musí zveřejnit své úpravy. Přibalená knihovna `public/vendor/chillerlan` (QR kódy) má vlastní licence ve svých složkách.
