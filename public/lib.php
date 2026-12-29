@@ -21,6 +21,13 @@ const KINDS = [
     'pruchozi'  => ['Průběžná položka (přesun mezi účty)', 'X', 'hlavni', 0],
 ];
 const ACTIVITY = ['hlavni' => 'Hlavní', 'vedlejsi' => 'Vedlejší (hospodářská)'];
+// druh ručně vedené položky knihy pohledávek a závazků => [popis, směr úhrady P=příjem/V=výdaj]
+const CLAIM_KINDS = [
+    'zavazek'          => ['Závazek',               'V'],
+    'pohledavka'       => ['Jiná pohledávka',       'P'],
+    'pujcka_prijata'   => ['Zápůjčka přijatá',      'V'],
+    'pujcka_poskytnuta'=> ['Zápůjčka poskytnutá',   'P'],
+];
 
 function cfg(): array {
     static $c = null;
@@ -91,6 +98,10 @@ function install(PDO $p): void {
     $p->exec("CREATE TABLE IF NOT EXISTS attachments (id $pk, entry_id INT NOT NULL, filename VARCHAR(200) NOT NULL, stored_name VARCHAR(64) NOT NULL)$tail");
     $p->exec("CREATE TABLE IF NOT EXISTS balances (id $pk, account_id INT NOT NULL, bal_date DATE NOT NULL, amount DECIMAL(14,2) NOT NULL, UNIQUE (account_id, bal_date))$tail");
     $p->exec("CREATE TABLE IF NOT EXISTS statements (id $pk, account_id INT NOT NULL, period CHAR(7) NOT NULL, filename VARCHAR(200) NOT NULL, stored_name VARCHAR(64) NOT NULL, uploaded_at DATETIME NOT NULL)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS claims (id $pk, number VARCHAR(20) NOT NULL UNIQUE, kind VARCHAR(20) NOT NULL, counterparty_name VARCHAR(160) NOT NULL DEFAULT '',
+        counterparty_ico VARCHAR(20) NOT NULL DEFAULT '', supplier_doc VARCHAR(40) NOT NULL DEFAULT '', vs VARCHAR(20) NOT NULL DEFAULT '', issue_date DATE NOT NULL, due_date DATE NOT NULL,
+        amount DECIMAL(12,2) NOT NULL DEFAULT 0, note VARCHAR(255) NOT NULL DEFAULT '', cancelled TINYINT NOT NULL DEFAULT 0)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS claim_payments (id $pk, claim_id INT NOT NULL, entry_id INT NOT NULL UNIQUE)$tail");
 }
 
 const SETTING_DEFAULTS = [
@@ -149,7 +160,7 @@ function require_login(): void {
 
 function head(string $title): void {
     $self = basename($_SERVER['SCRIPT_NAME']);
-    $nav = ['index.php' => 'Deník', 'entry.php' => '+ Záznam', 'import.php' => 'Import z banky', 'invoices.php' => 'Faktury', 'report.php' => 'Výkaz', 'export.php' => 'Export CSV', 'export_zip.php' => 'Podklady (ZIP)', 'vypisy.php' => 'Výpisy', 'uzaverka.php' => 'Uzávěrka', 'settings.php' => 'Nastavení'];
+    $nav = ['index.php' => 'Deník', 'entry.php' => '+ Záznam', 'import.php' => 'Import z banky', 'invoices.php' => 'Faktury', 'claims.php' => 'Pohledávky a závazky', 'report.php' => 'Výkaz', 'export.php' => 'Export CSV', 'export_zip.php' => 'Podklady (ZIP)', 'vypisy.php' => 'Výpisy', 'uzaverka.php' => 'Uzávěrka', 'settings.php' => 'Nastavení'];
     echo '<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . h($title) . ' – Účetnictví</title><style>
 :root{--bg:#fff;--fg:#1d2433;--mu:#667;--ln:#d8dce6;--ac:#2456c5;--hd:#eef2fb;--wa:#fff4d6;--ok:#e3f5e8;--bt:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#14171f;--fg:#e6e9f2;--mu:#99a;--ln:#2d3344;--ac:#7aa2ff;--hd:#1d2330;--wa:#3a3216;--ok:#17301f;--bt:#0b1020}}
@@ -260,4 +271,47 @@ function issue_recurring(PDO $pdo, int $eid): int {
 function invoice_paid_date(string $number): ?string {
     $q = db()->prepare("SELECT MIN(entry_date) FROM entries WHERE doc = ? AND income > 0"); $q->execute([$number]);
     return $q->fetchColumn() ?: null;
+}
+
+// vlastní číslo pro knihu pohledávek a závazků, tvar Z-RRRR-NN (ať se nepletou s čísly faktur)
+function next_claim_number(PDO $pdo, string $date): string {
+    $y = substr($date, 0, 4); $max = 0;
+    $st = $pdo->prepare('SELECT number FROM claims WHERE number LIKE ?'); $st->execute(['Z-' . $y . '-%']);
+    foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $n) if (preg_match('/^Z-' . $y . '-(\d{2,3})$/', trim($n), $x)) $max = max($max, (int)$x[1]);
+    return 'Z-' . $y . '-' . str_pad((string)($max + 1), 2, '0', STR_PAD_LEFT);
+}
+// Kolik je k datu $toDate uhrazeno na ručně vedenou položku (v haléřích), podle spárovaných řádků deníku.
+function claim_paid(int $id, string $toDate): int {
+    $st = db()->prepare("SELECT COALESCE(SUM(e.income + e.expense), 0) FROM claim_payments cp JOIN entries e ON e.id = cp.entry_id WHERE cp.claim_id = ? AND e.entry_date <= ?");
+    $st->execute([$id, $toDate]);
+    return cents((string)$st->fetchColumn());
+}
+/** Stav knihy pohledávek a závazků k datu $toDate: co vzniklo do toho dne a kolik z toho zbývá (po odečtení úhrad do téhož dne). */
+function claims_book(string $toDate): array {
+    $pdo = db(); $out = ['pohledavky' => [], 'zavazky' => []];
+    $inv = $pdo->prepare("SELECT i.*, (SELECT COALESCE(SUM(qty*unit_price),0) FROM invoice_items t WHERE t.invoice_id = i.id) AS total,
+        (SELECT COALESCE(SUM(income),0) FROM entries WHERE doc = i.number AND entry_date <= ?) AS paid FROM invoices i WHERE i.issue_date <= ? ORDER BY i.issue_date, i.number");
+    $inv->execute([$toDate, $toDate]);
+    foreach ($inv->fetchAll() as $r) {
+        $amount = cents($r['total']); $paid = $r['cancelled'] ? $amount : cents((string)$r['paid']);
+        $out['pohledavky'][] = ['source' => 'invoice', 'id' => (int)$r['id'], 'number' => $r['number'], 'counterparty' => $r['cust_name'],
+            'ico' => $r['cust_ico'], 'doc' => '', 'vs' => preg_replace('/\D/', '', $r['number']), 'issue_date' => $r['issue_date'], 'due_date' => $r['due_date'],
+            'amount' => $amount, 'paid' => $paid, 'remaining' => $amount - $paid, 'note' => $r['note'], 'cancelled' => (int)$r['cancelled']];
+    }
+    $cl = $pdo->prepare('SELECT * FROM claims WHERE issue_date <= ? ORDER BY issue_date, number'); $cl->execute([$toDate]);
+    foreach ($cl->fetchAll() as $r) {
+        $amount = cents($r['amount']); $paid = $r['cancelled'] ? $amount : claim_paid((int)$r['id'], $toDate);
+        $row = ['source' => 'claim', 'id' => (int)$r['id'], 'kind' => $r['kind'], 'number' => $r['number'], 'counterparty' => $r['counterparty_name'],
+            'ico' => $r['counterparty_ico'], 'doc' => $r['supplier_doc'], 'vs' => $r['vs'], 'issue_date' => $r['issue_date'], 'due_date' => $r['due_date'],
+            'amount' => $amount, 'paid' => $paid, 'remaining' => $amount - $paid, 'note' => $r['note'], 'cancelled' => (int)$r['cancelled']];
+        $out[CLAIM_KINDS[$r['kind']][1] === 'P' ? 'pohledavky' : 'zavazky'][] = $row;
+    }
+    usort($out['pohledavky'], fn($a, $b) => $a['issue_date'] <=> $b['issue_date']);
+    usort($out['zavazky'], fn($a, $b) => $a['issue_date'] <=> $b['issue_date']);
+    return $out;
+}
+function claim_status(array $r, string $toDate): string {
+    if ($r['cancelled']) return 'stornováno';
+    if ($r['remaining'] <= 0) return 'uhrazeno';
+    return $r['due_date'] < $toDate ? 'po splatnosti' : 'otevřeno';
 }

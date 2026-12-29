@@ -13,7 +13,7 @@ ok($q('SELECT COUNT(*) c FROM pricelist')[0]['c'] == 0, 'ceník je prázdný (ž
 ok($q("SELECT v FROM settings WHERE k = 'ico'") === [], 'IČO není předvyplněné');
 
 echo "stránky se vykreslí…\n";
-foreach (['index.php', 'entry.php', 'import.php', 'invoices.php', 'report.php', 'settings.php', 'vypisy.php', 'uzaverka.php', 'zustatky.php', 'dary.php', 'stripe.php', 'contacts.php', 'pricelist.php', 'recurring.php'] as $p) {
+foreach (['index.php', 'entry.php', 'import.php', 'invoices.php', 'claims.php', 'claim.php', 'report.php', 'settings.php', 'vypisy.php', 'uzaverka.php', 'zustatky.php', 'dary.php', 'stripe.php', 'contacts.php', 'pricelist.php', 'recurring.php'] as $p) {
     $o = page($p);
     ok(!preg_match('/Fatal error|Parse error|Warning:|Notice:|Deprecated:/', $o) && str_contains($o, '<html'), "$p se vykreslí bez chyby");
 }
