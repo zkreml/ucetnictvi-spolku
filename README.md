@@ -71,7 +71,8 @@ Používá dočasnou SQLite databázi, nepotřebuje nic nainstalovat. Kontroluje
 ## Kde je kód a kam hlásit chyby
 
 - Hlavní repozitář: [git.oscloud.cz/archos/ucetnictvi-spolku](https://git.oscloud.cz/archos/ucetnictvi-spolku)
-- Chyby a nápady: [issues na GitHubu](https://github.com/zkreml/ucetnictvi-spolku/issues). GitHub je zrcadlo, běží na něm i automatické testy.
+- Co se chystá: [issues na Forgejo](https://git.oscloud.cz/archos/ucetnictvi-spolku/issues)
+- Našel jsi chybu nebo máš nápad? Napiš ji na [GitHub](https://github.com/zkreml/ucetnictvi-spolku/issues). Je to zrcadlo a běží na něm i automatické testy.
 
 ## Licence
 
