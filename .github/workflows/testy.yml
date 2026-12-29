@@ -33,12 +33,14 @@ jobs:
         run: php tests/run.php
       - name: Zastaralé funkce
         run: |
-          for t in run bank_test pruvodce_test; do php tests/$t.php; done > /tmp/vystup 2>&1
+          for t in run bank_test pruvodce_test claims_test; do php tests/$t.php; done > /tmp/vystup 2>&1
           ! grep -E 'Deprecated|Warning|Notice' /tmp/vystup
       - name: Test stahování z banky
         run: php tests/bank_test.php
       - name: Test průvodce a ARES
         run: php tests/pruvodce_test.php
+      - name: Test knihy pohledávek a závazků
+        run: php tests/claims_test.php
       - name: Test instalace a pošty (MySQL)
         env:
           UCTO_TEST_DB: ucto_test

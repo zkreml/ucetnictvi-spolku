@@ -286,6 +286,38 @@ function claim_paid(int $id, string $toDate): int {
     $st->execute([$id, $toDate]);
     return cents((string)$st->fetchColumn());
 }
+/** Skutečná platnost kalendářního data (ne jen tvar RRRR-MM-DD). */
+function valid_date(string $d): bool {
+    return (bool)preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m) && checkdate((int)$m[2], (int)$m[3], (int)$m[1]);
+}
+/** [sloupec částky, opačný sloupec] v deníku podle směru úhrady daného druhu položky knihy. */
+function claim_cols(string $kind): array {
+    $dir = CLAIM_KINDS[$kind][1] ?? 'V';
+    return $dir === 'V' ? ['expense', 'income'] : ['income', 'expense'];
+}
+/** Řádky deníku k nabídnutí k párování: nespárované, ve správném směru. Přesná shoda (částka/VS/doklad) první,
+ *  dál podle ručního hledání (text v popisu/poznámce, částka nebo datum) – aby šla najít i částečná úhrada bez VS. */
+function claim_candidates(PDO $pdo, string $col, string $oth, int $remaining, string $vs, string $doc, string $search): array {
+    $rows = $pdo->query("SELECT e.* FROM entries e WHERE e.$col > 0 AND e.$oth = 0 AND e.id NOT IN (SELECT entry_id FROM claim_payments) ORDER BY e.entry_date DESC")->fetchAll();
+    $search = trim($search);
+    $searchAmt = $search !== '' ? cents($search) : null;
+    $searchDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $search) ? $search : null;
+    $out = [];
+    foreach ($rows as $e) {
+        $exact = cents($e[$col]) === $remaining
+            || ($vs !== '' && (str_contains((string)$e['note'], $vs) || str_contains((string)$e['descr'], $vs)))
+            || ($doc !== '' && (str_contains((string)$e['note'], $doc) || str_contains((string)$e['descr'], $doc)));
+        $found = $exact || ($search !== '' && (
+            ($searchAmt && cents($e[$col]) === $searchAmt)
+            || ($searchDate !== null && $e['entry_date'] === $searchDate)
+            || str_contains(mb_strtolower((string)$e['descr']), mb_strtolower($search))
+            || str_contains(mb_strtolower((string)$e['note']), mb_strtolower($search))
+        ));
+        if ($found) $out[] = ['e' => $e, 'exact' => $exact];
+    }
+    usort($out, fn($a, $b) => $b['exact'] <=> $a['exact']);
+    return array_slice(array_map(fn($x) => $x['e'], $out), 0, 30);
+}
 /** Stav knihy pohledávek a závazků k datu $toDate: co vzniklo do toho dne a kolik z toho zbývá (po odečtení úhrad do téhož dne). */
 function claims_book(string $toDate): array {
     $pdo = db(); $out = ['pohledavky' => [], 'zavazky' => []];

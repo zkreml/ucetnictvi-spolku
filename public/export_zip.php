@@ -16,6 +16,20 @@ foreach ($st as $r) { $ids[] = $r['id'];
     fputcsv($fh, [$r['entry_date'], $r['doc'], $r['descr'], $r['acc'], str_replace('.', ',', $r['income']), str_replace('.', ',', $r['expense']), ACTIVITY[$r['activity']] ?? '', KINDS[$r['kind']][0] ?? $r['kind'], $r['taxable'] ? 'ano' : 'ne', $r['vedl_pct'], $r['reviewed'] ? 'ano' : 'ne', $r['note']], ';'); }
 rewind($fh); $z->addFromString('denik.csv', stream_get_contents($fh));
 
+// kniha pohledávek a závazků, vše (i uhrazené a stornované) k poslednímu dni období
+$kDate = "$year-12-31"; $book = claims_book($kDate);
+$fh2 = fopen('php://temp', 'w+'); fwrite($fh2, "\xEF\xBB\xBF");
+fputcsv($fh2, ['Typ', 'Druh', 'Číslo', 'Protistrana', 'IČO', 'Doklad dodavatele', 'VS', 'Vznik', 'Splatnost', 'Částka', 'Uhrazeno', 'Zbývá', 'Stav', 'Poznámka'], ';');
+foreach (['pohledavky' => 'Pohledávka', 'zavazky' => 'Závazek'] as $group => $label) {
+    foreach ($book[$group] as $r) {
+        $kind = $r['source'] === 'invoice' ? 'Vydaná faktura' : CLAIM_KINDS[$r['kind']][0];
+        fputcsv($fh2, [$label, $kind, $r['number'], $r['counterparty'], $r['ico'], $r['doc'], $r['vs'], $r['issue_date'], $r['due_date'],
+            str_replace('.', ',', number_format($r['amount'] / 100, 2, '.', '')), str_replace('.', ',', number_format($r['paid'] / 100, 2, '.', '')),
+            str_replace('.', ',', number_format(max(0, $r['remaining']) / 100, 2, '.', '')), claim_status($r, $kDate), $r['note']], ';');
+    }
+}
+rewind($fh2); $z->addFromString('kniha-pohledavek-zavazku.csv', stream_get_contents($fh2));
+
 // přílohy seřazené podle data, očíslované
 $list = []; $n = 0;
 $q = $pdo->prepare('SELECT t.*, e.entry_date, e.doc, e.descr FROM attachments t JOIN entries e ON e.id = t.entry_id WHERE e.entry_date BETWEEN ? AND ? ORDER BY e.entry_date, e.id, t.id');

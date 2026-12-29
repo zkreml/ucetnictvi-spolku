@@ -79,5 +79,88 @@ ok(str_contains($o, 'zruš spárování'), 'vysvětlení, proč nejde smazat');
 page('claim.php', 'post=' . json_encode(['del' => 1]), 'get=' . json_encode(['id' => $cid2]));
 ok(count($q('SELECT * FROM claims WHERE id = ' . $cid2)) === 0, 'položku bez úhrad jde smazat');
 
+echo "záporná částka neprojde…\n";
+$before = count($q('SELECT * FROM claims'));
+$o = page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Sedmý dodavatel', 'issue_date' => "$y-05-10", 'due_date' => "$y-05-20", 'amount' => '-100']));
+ok(str_contains($o, 'kladná') && count($q('SELECT * FROM claims')) === $before, 'záporná částka se neuloží');
+
+echo "neplatné kalendářní datum (checkdate) neprojde…\n";
+$before = count($q('SELECT * FROM claims'));
+$o = page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Osmý dodavatel', 'issue_date' => "$y-02-30", 'due_date' => "$y-03-15", 'amount' => '100']));
+ok(str_contains($o, 'Neplatné datum') && count($q('SELECT * FROM claims')) === $before, '30. únor má správný tvar RRRR-MM-DD, ale neexistuje');
+
+echo "moc dlouhé pole (podle délky sloupce v databázi) neprojde…\n";
+$before = count($q('SELECT * FROM claims'));
+$o = page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => str_repeat('A', 200), 'issue_date' => "$y-05-10", 'due_date' => "$y-05-20", 'amount' => '100']));
+ok(str_contains($o, 'moc dlouhé') && count($q('SELECT * FROM claims')) === $before, 'protistrana delší než sloupec v databázi (160 znaků) se odmítne');
+
+echo "hláška „číslo už existuje“ se ukáže jen při opravdové duplicitě…\n";
+page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Devátý dodavatel', 'number' => 'VLASTNI-1', 'issue_date' => "$y-05-10", 'due_date' => "$y-05-20", 'amount' => '100']));
+$cidA = (int)$q('SELECT id FROM claims ORDER BY id DESC LIMIT 1')[0]['id'];
+page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Desátý dodavatel', 'number' => 'VLASTNI-2', 'issue_date' => "$y-05-11", 'due_date' => "$y-05-21", 'amount' => '100']));
+$cidB = (int)$q('SELECT id FROM claims ORDER BY id DESC LIMIT 1')[0]['id'];
+$o = page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Devátý dodavatel upraveno', 'number' => 'VLASTNI-1', 'issue_date' => "$y-05-10", 'due_date' => "$y-05-20", 'amount' => '150']), 'get=' . json_encode(['id' => $cidA]));
+ok(!str_contains($o, 'existuje') && (float)$q('SELECT amount FROM claims WHERE id = ' . $cidA)[0]['amount'] === 150.0, 'uložení položky s vlastním číslem, které si ponechává sama ze sebe, se nebere jako duplicita');
+$o = page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Devátý dodavatel', 'number' => 'VLASTNI-2', 'issue_date' => "$y-05-10", 'due_date' => "$y-05-20", 'amount' => '150']), 'get=' . json_encode(['id' => $cidA]));
+ok(str_contains($o, 'existuje') && $q('SELECT number FROM claims WHERE id = ' . $cidA)[0]['number'] === 'VLASTNI-1', 'opravdová duplicita cizího čísla se odmítne a položka se nezmění');
+
+echo "párování ověří na serveru, že řádek deníku existuje a má správný směr…\n";
+page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Šestý dodavatel', 'issue_date' => "$y-05-01", 'due_date' => "$y-05-15", 'amount' => '600']));
+$cid6 = (int)$q('SELECT id FROM claims ORDER BY id DESC LIMIT 1')[0]['id'];
+$o = page('claim.php', 'post=' . json_encode(['link' => 1, 'entry_id' => 999999]), 'get=' . json_encode(['id' => $cid6]));
+ok(str_contains($o, 'neexistuje') && count($q('SELECT * FROM claim_payments WHERE claim_id = ' . $cid6)) === 0, 'neexistující řádek deníku se nespáruje, i kdyby se poslal přímo přes formulář');
+$q("INSERT INTO entries (entry_date, doc, descr, account_id, income, expense, activity, kind, taxable) VALUES ('$y-05-02', '', 'příjem, špatný směr', 1, 600, 0, 'hlavni', 'dar', 0)");
+$eWrong = (int)$q('SELECT id FROM entries ORDER BY id DESC LIMIT 1')[0]['id'];
+$o = page('claim.php', 'post=' . json_encode(['link' => 1, 'entry_id' => $eWrong]), 'get=' . json_encode(['id' => $cid6]));
+ok(str_contains($o, 'opačném směru') && count($q('SELECT * FROM claim_payments WHERE claim_id = ' . $cid6)) === 0, 'řádek deníku v opačném směru se nespáruje, i kdyby se poslal přímo přes formulář');
+
+echo "částečná úhrada bez VS se najde podle textu nebo částky, i když se sama nenabídne…\n";
+page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Třetí dodavatel', 'issue_date' => "$y-04-01", 'due_date' => "$y-04-15", 'amount' => '2000']));
+$cid4 = (int)$q('SELECT id FROM claims ORDER BY id DESC LIMIT 1')[0]['id'];
+$q("INSERT INTO entries (entry_date, doc, descr, account_id, income, expense, activity, kind, taxable) VALUES ('$y-04-05', '', 'splátka bez VS', 1, 0, 700, 'hlavni', 'sluzby_v', 0)");
+$e4 = (int)$q('SELECT id FROM entries ORDER BY id DESC LIMIT 1')[0]['id'];
+$o = page('claim.php', 'get=' . json_encode(['id' => $cid4]));
+ok(!str_contains($o, 'splátka bez VS'), 'bez hledání se částečná úhrada jiné částky a bez VS sama nenabídne');
+$o = page('claim.php', 'get=' . json_encode(['id' => $cid4, 'sq' => 'bez VS']));
+ok(str_contains($o, 'splátka bez VS'), 'podle textu v popisu se řádek najde i bez VS');
+$o = page('claim.php', 'get=' . json_encode(['id' => $cid4, 'sq' => '700']));
+ok(str_contains($o, 'splátka bez VS'), 'podle částky se řádek najde taky');
+page('claim.php', 'post=' . json_encode(['link' => 1, 'entry_id' => $e4]), 'get=' . json_encode(['id' => $cid4]));
+ok(count($q('SELECT * FROM claim_payments WHERE claim_id = ' . $cid4)) === 1, 'částečná úhrada bez VS se po nalezení hledáním spáruje');
+
+echo "přesná shoda (stejná částka, VS nebo doklad) se v nabídce řadí před obyčejnou textovou shodou…\n";
+page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Pátý dodavatel', 'issue_date' => "$y-04-10", 'due_date' => "$y-04-20", 'amount' => '500']));
+$cid5 = (int)$q('SELECT id FROM claims ORDER BY id DESC LIMIT 1')[0]['id'];
+$q("INSERT INTO entries (entry_date, doc, descr, account_id, income, expense, activity, kind, taxable) VALUES ('$y-04-11', '', 'TEXTMATCH-jina-castka', 1, 0, 111, 'hlavni', 'sluzby_v', 0)");
+$q("INSERT INTO entries (entry_date, doc, descr, account_id, income, expense, activity, kind, taxable) VALUES ('$y-04-12', '', 'TEXTMATCH-presna-castka', 1, 0, 500, 'hlavni', 'sluzby_v', 0)");
+$o = page('claim.php', 'get=' . json_encode(['id' => $cid5, 'sq' => 'TEXTMATCH']));
+ok(strpos($o, 'TEXTMATCH-presna-castka') !== false && strpos($o, 'TEXTMATCH-jina-castka') !== false
+    && strpos($o, 'TEXTMATCH-presna-castka') < strpos($o, 'TEXTMATCH-jina-castka'), 'přesná shoda částky je v nabídce před pouhou textovou shodou');
+
+echo "smazání řádku deníku smaže i jeho vazbu v knize pohledávek a závazků…\n";
+ok(count($q('SELECT * FROM claim_payments WHERE entry_id = ' . $e2)) === 1, 'před smazáním je vazba na splátku 1 v tabulce úhrad');
+page('entry.php', 'post=' . json_encode(['delete' => 1]), 'get=' . json_encode(['id' => $e2]));
+ok(count($q('SELECT * FROM entries WHERE id = ' . $e2)) === 0, 'řádek deníku se smazal');
+ok(count($q('SELECT * FROM claim_payments WHERE entry_id = ' . $e2)) === 0, 'vazba v claim_payments zmizela spolu s řádkem deníku');
+ok(count($q('SELECT * FROM claim_payments WHERE claim_id = ' . $cid3)) === 1, 'druhá splátka zůstala spárovaná beze změny');
+
+echo "osiřelá vazba na už neexistující řádek deníku nebrání smazání položky…\n";
+page('claim.php', 'post=' . json_encode(['kind' => 'zavazek', 'counterparty_name' => 'Jedenáctý dodavatel', 'issue_date' => "$y-05-10", 'due_date' => "$y-05-20", 'amount' => '100']));
+$cidOrphan = (int)$q('SELECT id FROM claims ORDER BY id DESC LIMIT 1')[0]['id'];
+$q('INSERT INTO claim_payments (claim_id, entry_id) VALUES (' . $cidOrphan . ', 999999)');
+page('claim.php', 'post=' . json_encode(['del' => 1]), 'get=' . json_encode(['id' => $cidOrphan]));
+ok(count($q('SELECT * FROM claims WHERE id = ' . $cidOrphan)) === 0, 'položka s osiřelou vazbou na neexistující řádek jde smazat');
+
+echo "export_zip.php obsahuje knihu pohledávek a závazků…\n";
+$zipOut = page('export_zip.php', 'get=' . json_encode(['year' => $y]));
+$zipFile = sys_get_temp_dir() . '/ucto-claims-zip-' . getmypid() . '.zip';
+file_put_contents($zipFile, $zipOut);
+$za = new ZipArchive();
+ok($za->open($zipFile) === true, 'ZIP podkladů se otevře');
+$csv = $za->getFromName('kniha-pohledavek-zavazku.csv');
+ok($csv !== false, 'ZIP obsahuje kniha-pohledavek-zavazku.csv');
+ok(str_contains((string)$csv, 'Pátý dodavatel') && str_contains((string)$csv, 'Závazek'), 'CSV v ZIPu obsahuje položky z knihy pohledávek a závazků');
+$za->close(); @unlink($zipFile);
+
 @unlink($db);
 echo $fail ? "\nSELHALO $fail z $n kontrol\n" : "\nOK – $n kontrol prošlo\n"; exit($fail ? 1 : 0);

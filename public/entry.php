@@ -13,6 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$err && isset($_POST['delete']) && $id) {
         foreach ($pdo->query("SELECT stored_name FROM attachments WHERE entry_id = $id") as $t) @unlink(STORAGE . '/' . basename($t['stored_name']));
         $pdo->prepare('DELETE FROM attachments WHERE entry_id = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM claim_payments WHERE entry_id = ?')->execute([$id]);
         $pdo->prepare('DELETE FROM entries WHERE id = ?')->execute([$id]);
         header('Location: ' . $back); exit;
     }

@@ -8,13 +8,19 @@ if ($id) { $s = $pdo->prepare('SELECT * FROM claims WHERE id = ?'); $s->execute(
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     if (isset($_POST['del']) && $id) {
-        $q = $pdo->prepare('SELECT COUNT(*) FROM claim_payments WHERE claim_id = ?'); $q->execute([$id]);
+        $q = $pdo->prepare('SELECT COUNT(*) FROM claim_payments cp JOIN entries e ON e.id = cp.entry_id WHERE cp.claim_id = ?'); $q->execute([$id]);
         if (!$q->fetchColumn()) { $pdo->prepare('DELETE FROM claims WHERE id = ?')->execute([$id]); header('Location: claims.php'); exit; }
         $err = 'Nejdřív zruš spárování úhrad.';
     }
     elseif (isset($_POST['link']) && $id && !empty($_POST['entry_id'])) {
-        try { $pdo->prepare('INSERT INTO claim_payments (claim_id, entry_id) VALUES (?, ?)')->execute([$id, (int)$_POST['entry_id']]); header('Location: claim.php?id=' . $id); exit; }
-        catch (PDOException $e) { $err = 'Tenhle řádek deníku je už spárovaný s jinou položkou.'; }
+        [$col, $oth] = claim_cols($c['kind']);
+        $es = $pdo->prepare('SELECT * FROM entries WHERE id = ?'); $es->execute([(int)$_POST['entry_id']]); $en = $es->fetch();
+        if (!$en) $err = 'Řádek deníku neexistuje.';
+        elseif (cents($en[$col]) <= 0 || cents($en[$oth]) !== 0) $err = 'Řádek deníku je v opačném směru, nejde spárovat.';
+        else {
+            try { $pdo->prepare('INSERT INTO claim_payments (claim_id, entry_id) VALUES (?, ?)')->execute([$id, (int)$_POST['entry_id']]); header('Location: claim.php?id=' . $id); exit; }
+            catch (PDOException $e) { $err = 'Tenhle řádek deníku je už spárovaný s jinou položkou.'; }
+        }
     }
     elseif (isset($_POST['unlink']) && $id && !empty($_POST['payment_id'])) {
         $pdo->prepare('DELETE FROM claim_payments WHERE id = ? AND claim_id = ?')->execute([(int)$_POST['payment_id'], $id]);
@@ -22,17 +28,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     else {
         $d = $_POST['issue_date'] ?? ''; $du = $_POST['due_date'] ?? ''; $amt = cents($_POST['amount'] ?? '');
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $du) || !isset(CLAIM_KINDS[$_POST['kind'] ?? '']) || trim($_POST['counterparty_name'] ?? '') === '' || !$amt)
-            $err = 'Vyplň datum vzniku, splatnost, druh, protistranu a kladnou částku.';
+        $num = trim($_POST['number'] ?? ''); $name = trim($_POST['counterparty_name'] ?? '');
+        $ico = trim($_POST['counterparty_ico'] ?? ''); $doc = trim($_POST['supplier_doc'] ?? ''); $vs = trim($_POST['vs'] ?? ''); $note = trim($_POST['note'] ?? '');
+        if (!isset(CLAIM_KINDS[$_POST['kind'] ?? '']) || $name === '')
+            $err = 'Vyplň druh a protistranu.';
+        elseif (!valid_date($d) || !valid_date($du))
+            $err = 'Neplatné datum vzniku nebo splatnosti.';
+        elseif ($amt <= 0)
+            $err = 'Částka musí být kladná.';
+        elseif (mb_strlen($num) > 20 || mb_strlen($name) > 160 || mb_strlen($ico) > 20 || mb_strlen($doc) > 40 || mb_strlen($vs) > 20 || mb_strlen($note) > 255)
+            $err = 'Některé pole je moc dlouhé.';
         else {
-            $num = trim($_POST['number'] ?? '') ?: ($id ? $c['number'] : next_claim_number($pdo, $d));
-            $v = [$num, $_POST['kind'], trim($_POST['counterparty_name']), trim($_POST['counterparty_ico']), trim($_POST['supplier_doc']), trim($_POST['vs']),
-                  $d, $du, $amt / 100, trim($_POST['note']), empty($_POST['cancelled']) ? 0 : 1];
-            try {
-                if ($id) $pdo->prepare('UPDATE claims SET number=?, kind=?, counterparty_name=?, counterparty_ico=?, supplier_doc=?, vs=?, issue_date=?, due_date=?, amount=?, note=?, cancelled=? WHERE id=?')->execute([...$v, $id]);
-                else { $pdo->prepare('INSERT INTO claims (number, kind, counterparty_name, counterparty_ico, supplier_doc, vs, issue_date, due_date, amount, note, cancelled) VALUES (?,?,?,?,?,?,?,?,?,?,?)')->execute($v); $id = (int)$pdo->lastInsertId(); }
-                header('Location: claim.php?id=' . $id); exit;
-            } catch (PDOException $e) { $err = 'Tohle vlastní číslo už existuje.'; }
+            $num = $num ?: ($id ? $c['number'] : next_claim_number($pdo, $d));
+            $dupe = $pdo->prepare('SELECT COUNT(*) FROM claims WHERE number = ? AND id <> ?'); $dupe->execute([$num, $id ?: 0]);
+            if ($dupe->fetchColumn() > 0) $err = 'Tohle vlastní číslo už existuje.';
+            else {
+                $v = [$num, $_POST['kind'], $name, $ico, $doc, $vs, $d, $du, $amt / 100, $note, empty($_POST['cancelled']) ? 0 : 1];
+                try {
+                    if ($id) $pdo->prepare('UPDATE claims SET number=?, kind=?, counterparty_name=?, counterparty_ico=?, supplier_doc=?, vs=?, issue_date=?, due_date=?, amount=?, note=?, cancelled=? WHERE id=?')->execute([...$v, $id]);
+                    else { $pdo->prepare('INSERT INTO claims (number, kind, counterparty_name, counterparty_ico, supplier_doc, vs, issue_date, due_date, amount, note, cancelled) VALUES (?,?,?,?,?,?,?,?,?,?,?)')->execute($v); $id = (int)$pdo->lastInsertId(); }
+                    header('Location: claim.php?id=' . $id); exit;
+                } catch (PDOException $e) { if ($e->getCode() === '23000') $err = 'Tohle vlastní číslo už existuje.'; else throw $e; }
+            }
         }
         $c = array_merge($c, $_POST);
     }
@@ -57,7 +74,7 @@ if ($err) echo '<div class="msg err">' . h($err) . '</div>';
 <?php if ($id) echo ' <button name="del" value="1" style="background:#b33" onclick="return confirm(\'Smazat položku ' . h($c['number']) . '?\')">Smazat</button>'; ?></p></form>
 
 <?php if ($id):
-    $dir = CLAIM_KINDS[$c['kind']][1]; $col = $dir === 'V' ? 'expense' : 'income'; $oth = $dir === 'V' ? 'income' : 'expense';
+    [$col, $oth] = claim_cols($c['kind']);
     $paid = claim_paid($id, '9999-12-31'); $remaining = cents($c['amount']) - ($c['cancelled'] ? 0 : $paid);
     $pays = $pdo->prepare('SELECT cp.id AS pay_id, e.id AS entry_id, e.entry_date, e.descr, e.income, e.expense FROM claim_payments cp JOIN entries e ON e.id = cp.entry_id WHERE cp.claim_id = ? ORDER BY e.entry_date');
     $pays->execute([$id]); $pays = $pays->fetchAll(); ?>
@@ -72,22 +89,21 @@ if ($err) echo '<div class="msg err">' . h($err) . '</div>';
 <?php else: ?><p class="mu">Zatím nic spárováno.</p><?php endif; ?>
 
 <?php if ($remaining > 0 && !$c['cancelled']):
-    $cand = $pdo->query("SELECT e.* FROM entries e WHERE e.$col > 0 AND e.$oth = 0 AND e.id NOT IN (SELECT entry_id FROM claim_payments) ORDER BY e.entry_date DESC")->fetchAll();
     $vs = trim($c['vs']); $doc = trim($c['supplier_doc']);
-    $cand = array_filter($cand, function ($e) use ($col, $remaining, $vs, $doc) {
-        if (cents($e[$col]) === $remaining) return true;
-        if ($vs !== '' && (str_contains((string)$e['note'], $vs) || str_contains((string)$e['descr'], $vs))) return true;
-        if ($doc !== '' && (str_contains((string)$e['note'], $doc) || str_contains((string)$e['descr'], $doc))) return true;
-        return false;
-    });
-    $cand = array_slice($cand, 0, 15); ?>
-<h3>Nabízené řádky deníku (stejná částka nebo VS/doklad)</h3>
+    $sq = trim((string)($_GET['sq'] ?? ''));
+    $cand = claim_candidates($pdo, $col, $oth, $remaining, $vs, $doc, $sq); ?>
+<h3>Nabízené řádky deníku</h3>
+<form method="get" class="row noprint"><input type="hidden" name="id" value="<?= $id ?>">
+<div><label>Hledat (text, částka nebo datum RRRR-MM-DD) – pro párování částečné úhrady bez VS</label><input name="sq" value="<?= h($sq) ?>"></div>
+<div><button>Hledat</button></div>
+<?php if ($sq !== ''): ?><div><a class="btn" style="background:var(--mu)" href="claim.php?id=<?= $id ?>">Zrušit hledání</a></div><?php endif; ?>
+</form>
 <?php if ($cand): ?>
 <table><tr><th>Datum</th><th>Popis</th><th class="n">Částka</th><th></th></tr>
 <?php foreach ($cand as $e): ?>
 <tr><td><?= h(date('j. n. Y', strtotime($e['entry_date']))) ?></td><td><?= h($e['descr']) ?></td><td class="n"><?= czk(cents($e[$col])) ?></td>
 <td><form method="post"><?= csrf_field() ?><input type="hidden" name="entry_id" value="<?= (int)$e['id'] ?>"><button name="link" value="1">spárovat</button></form></td></tr>
 <?php endforeach; ?></table>
-<?php else: ?><p class="mu">Nic vhodného se v deníku nenašlo – spárování se nenabízí samo, jen co se podobá.</p><?php endif; ?>
+<?php else: ?><p class="mu">Nic vhodného se v deníku nenašlo – zkus hledání podle textu, částky nebo data.</p><?php endif; ?>
 <?php endif; endif;
 foot();
