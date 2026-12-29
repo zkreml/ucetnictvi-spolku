@@ -5,7 +5,7 @@ $tmp = sys_get_temp_dir() . '/ucto-bank-' . getmypid(); mkdir($tmp);
 exec('cp -r ' . escapeshellarg(__DIR__ . '/../public') . ' ' . escapeshellarg($tmp . '/public'));
 file_put_contents($tmp . '/public/config.local.php', "<?php return ['dsn' => 'sqlite:$tmp/t.db', 'user' => '', 'pass' => '', 'org' => 'Spolek, z. s.'];");
 file_put_contents($tmp . '/moneta.php', "<?php return ['tokens' => ['00000000-0000-0000-0000-000000000000']];");
-chdir($tmp . '/public'); $_SERVER['SCRIPT_NAME'] = '/x.php';
+ini_set('session.save_path', $tmp); chdir($tmp . '/public'); $_SERVER['SCRIPT_NAME'] = '/x.php';
 require $tmp . '/public/lib.php'; require_once $tmp . '/public/bank_lib.php';
 $fail = 0; $n = 0; function ok(bool $c, string $m) { global $fail, $n; $n++; if (!$c) { $fail++; echo "  SELHALO: $m\n"; } }
 $pdo = db();

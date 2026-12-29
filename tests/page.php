@@ -5,6 +5,7 @@
 chdir(__DIR__ . '/../public');
 $what = $argv[1] ?? '';
 $_SERVER['SCRIPT_NAME'] = '/' . ($what === 'init' ? 'x.php' : $what); $_SERVER['REQUEST_METHOD'] = 'GET'; $_SERVER['HTTP_HOST'] = 'test.local';
+ini_set('session.save_path', sys_get_temp_dir());   // systémová složka nemusí být zapisovatelná
 session_start(); $_SESSION['uid'] = 1; $_SESSION['csrf'] = 'tok';
 if ($what === 'init') {
     require __DIR__ . '/../public/lib.php';
