@@ -11,6 +11,7 @@ $editUrl = fn(array $r) => $r['source'] === 'invoice' ? 'invoice.php?id=' . $r['
 head('Kniha pohledávek a závazků');
 rec_banner();
 ?>
+<p class="mu"><b>Závazek</b> = dlužíme my (komu máme zaplatit). <b>Pohledávka</b> = někdo dluží nám (kdo má zaplatit nám).</p>
 <p><a class="btn" href="claim.php">+ Nová položka</a></p>
 <form method="get" class="noprint row">
 <div><label>Stav k datu</label><input type="date" name="k" value="<?= h($k) ?>"></div>

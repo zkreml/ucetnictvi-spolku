@@ -30,6 +30,15 @@ foreach (['pohledavky' => 'Pohledávka', 'zavazky' => 'Závazek'] as $group => $
 }
 rewind($fh2); $z->addFromString('kniha-pohledavek-zavazku.csv', stream_get_contents($fh2));
 
+// roční přehled o majetku a závazcích k 31. 12. (běžné i minulé období), přesné hodnoty v Kč
+$ovC = property_overview("$year-12-31"); $ovP = property_overview(($year - 1) . '-12-31');
+$fh3 = fopen('php://temp', 'w+'); fwrite($fh3, "\xEF\xBB\xBF");
+$kc = fn($c) => str_replace('.', ',', number_format($c / 100, 2, '.', ''));
+fputcsv($fh3, ['Oddíl', 'Řádek', 'Položka', "Běžné období ($year)", 'Minulé období (' . ($year - 1) . ')'], ';');
+foreach (['A' => ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10'], 'B' => ['01', '02', '03', '99']] as $sec => $codes)
+    foreach ($codes as $code) fputcsv($fh3, [$sec, $code, $ovC[$sec][$code]['label'], $kc($ovC[$sec][$code]['amount']), $kc($ovP[$sec][$code]['amount'])], ';');
+rewind($fh3); $z->addFromString('prehled-majetek-zavazky.csv', stream_get_contents($fh3));
+
 // přílohy seřazené podle data, očíslované
 $list = []; $n = 0;
 $q = $pdo->prepare('SELECT t.*, e.entry_date, e.doc, e.descr FROM attachments t JOIN entries e ON e.id = t.entry_id WHERE e.entry_date BETWEEN ? AND ? ORDER BY e.entry_date, e.id, t.id');

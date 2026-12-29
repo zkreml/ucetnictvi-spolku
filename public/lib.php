@@ -28,6 +28,17 @@ const CLAIM_KINDS = [
     'pujcka_prijata'   => ['Zápůjčka přijatá',      'V'],
     'pujcka_poskytnuta'=> ['Zápůjčka poskytnutá',   'P'],
 ];
+// návrh druhu řádku deníku při „Zapsat úhradu do deníku" podle druhu položky knihy (uživatel ho může přepsat)
+const CLAIM_ENTRY_KIND = ['zavazek' => 'sluzby_v', 'pohledavka' => 'ostatni_p', 'pujcka_prijata' => 'ostatni_v', 'pujcka_poskytnuta' => 'ostatni_p'];
+// druh majetku pro roční přehled => [popis, řádek přehledu A]
+const ASSET_KINDS = [
+    'nehmotny' => ['Dlouhodobý nehmotný majetek', '01'],
+    'hmotny'   => ['Dlouhodobý hmotný majetek',   '02'],
+    'financni' => ['Finanční majetek',            '03'],
+    'ceniny'   => ['Ceniny',                      '04'],
+    'zasoby'   => ['Zásoby',                       '06'],
+    'ostatni'  => ['Ostatní majetek',             '09'],
+];
 
 function cfg(): array {
     static $c = null;
@@ -102,6 +113,8 @@ function install(PDO $p): void {
         counterparty_ico VARCHAR(20) NOT NULL DEFAULT '', supplier_doc VARCHAR(40) NOT NULL DEFAULT '', vs VARCHAR(20) NOT NULL DEFAULT '', issue_date DATE NOT NULL, due_date DATE NOT NULL,
         amount DECIMAL(12,2) NOT NULL DEFAULT 0, note VARCHAR(255) NOT NULL DEFAULT '', cancelled TINYINT NOT NULL DEFAULT 0)$tail");
     $p->exec("CREATE TABLE IF NOT EXISTS claim_payments (id $pk, claim_id INT NOT NULL, entry_id INT NOT NULL UNIQUE)$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS assets (id $pk, name VARCHAR(160) NOT NULL, kind VARCHAR(20) NOT NULL, acquired DATE NOT NULL,
+        value DECIMAL(14,2) NOT NULL DEFAULT 0, disposed DATE NULL, entry_id INT NULL UNIQUE, note VARCHAR(255) NOT NULL DEFAULT '')$tail");
 }
 
 const SETTING_DEFAULTS = [
@@ -160,7 +173,7 @@ function require_login(): void {
 
 function head(string $title): void {
     $self = basename($_SERVER['SCRIPT_NAME']);
-    $nav = ['index.php' => 'Deník', 'entry.php' => '+ Záznam', 'import.php' => 'Import z banky', 'invoices.php' => 'Faktury', 'claims.php' => 'Pohledávky a závazky', 'report.php' => 'Výkaz', 'export.php' => 'Export CSV', 'export_zip.php' => 'Podklady (ZIP)', 'vypisy.php' => 'Výpisy', 'uzaverka.php' => 'Uzávěrka', 'settings.php' => 'Nastavení'];
+    $nav = ['index.php' => 'Deník', 'entry.php' => '+ Záznam', 'import.php' => 'Import z banky', 'invoices.php' => 'Faktury', 'claims.php' => 'Pohledávky a závazky', 'prehled.php' => 'Roční přehled', 'report.php' => 'Výkaz', 'export.php' => 'Export CSV', 'export_zip.php' => 'Podklady (ZIP)', 'vypisy.php' => 'Výpisy', 'uzaverka.php' => 'Uzávěrka', 'settings.php' => 'Nastavení'];
     echo '<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . h($title) . ' – Účetnictví</title><style>
 :root{--bg:#fff;--fg:#1d2433;--mu:#667;--ln:#d8dce6;--ac:#2456c5;--hd:#eef2fb;--wa:#fff4d6;--ok:#e3f5e8;--bt:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#14171f;--fg:#e6e9f2;--mu:#99a;--ln:#2d3344;--ac:#7aa2ff;--hd:#1d2330;--wa:#3a3216;--ok:#17301f;--bt:#0b1020}}
@@ -346,4 +359,56 @@ function claim_status(array $r, string $toDate): string {
     if ($r['cancelled']) return 'stornováno';
     if ($r['remaining'] <= 0) return 'uhrazeno';
     return $r['due_date'] < $toDate ? 'po splatnosti' : 'otevřeno';
+}
+/** Je účet vedený jako pokladna (hotovost)? Uloženo v nastavení cash_<id>, ať se nemění tabulka accounts. */
+function acc_is_cash(int $acc): bool { return db_setting('cash_' . $acc) === '1'; }
+/** Zůstatek účtu podle deníku k datu (včetně) v haléřích: počáteční stav + příjmy − výdaje. */
+function account_book_balance(int $acc, string $date): int {
+    $st = db()->prepare('SELECT COALESCE(SUM(income), 0) i, COALESCE(SUM(expense), 0) x FROM entries WHERE account_id = ? AND entry_date <= ?');
+    $st->execute([$acc, $date]); $s = $st->fetch();
+    return opening($acc) + cents($s['i']) - cents($s['x']);
+}
+/** Přehled o majetku a závazcích k datu (příloha č. 2 vyhlášky 325/2015 Sb.). Částky v haléřích, u řádků i rozpis položek.
+ *  Vrací ['A' => [řádek => ['label', 'amount', 'items' => [['name','amount'], …]]], 'B' => […]]. */
+function property_overview(string $date): array {
+    $pdo = db();
+    $A = ['01' => 'Dlouhodobý nehmotný majetek', '02' => 'Dlouhodobý hmotný majetek', '03' => 'Finanční majetek',
+          '04' => 'Hotovost a ceniny', '05' => 'Bankovní účty', '06' => 'Zásoby', '07' => 'Pohledávky',
+          '08' => 'Úvěry a zápůjčky poskytnuté', '09' => 'Ostatní majetek', '10' => 'Majetek celkem'];
+    $B = ['01' => 'Závazky', '02' => 'Úvěry a zápůjčky přijaté', '03' => 'Závazky celkem', '99' => 'Rozdíl majetku a závazků'];
+    $A = array_map(fn($l) => ['label' => $l, 'amount' => 0, 'items' => []], $A);
+    $B = array_map(fn($l) => ['label' => $l, 'amount' => 0, 'items' => []], $B);
+
+    // majetek z evidence: k datu pořízený a ještě nevyřazený
+    $as = $pdo->prepare('SELECT * FROM assets WHERE acquired <= ? AND (disposed IS NULL OR disposed > ?) ORDER BY acquired, id');
+    $as->execute([$date, $date]);
+    foreach ($as->fetchAll() as $r) {
+        $row = ASSET_KINDS[$r['kind']][1] ?? '09';
+        $A[$row]['items'][] = ['name' => $r['name'], 'amount' => cents($r['value'])];
+    }
+    // účty: pokladna → 04 (hotovost), ostatní → 05 (banka)
+    foreach (accounts() as $a) {
+        $bal = account_book_balance((int)$a['id'], $date);
+        $A[acc_is_cash((int)$a['id']) ? '04' : '05']['items'][] = ['name' => $a['name'], 'amount' => $bal];
+    }
+    // pohledávky a závazky z knihy (faktury i ruční položky), zbývající částka k datu
+    $book = claims_book($date);
+    foreach ($book['pohledavky'] as $r) {
+        $rem = max(0, $r['remaining']); if ($rem <= 0) continue;
+        $row = ($r['source'] === 'claim' && $r['kind'] === 'pujcka_poskytnuta') ? '08' : '07';
+        $A[$row]['items'][] = ['name' => trim($r['number'] . ' ' . $r['counterparty']), 'amount' => $rem];
+    }
+    foreach ($book['zavazky'] as $r) {
+        $rem = max(0, $r['remaining']); if ($rem <= 0) continue;
+        $row = ($r['kind'] === 'pujcka_prijata') ? '02' : '01';
+        $B[$row]['items'][] = ['name' => trim($r['number'] . ' ' . $r['counterparty']), 'amount' => $rem];
+    }
+    // součty z přesných částek
+    foreach (['01', '02', '03', '04', '05', '06', '07', '08', '09'] as $k) $A[$k]['amount'] = array_sum(array_column($A[$k]['items'], 'amount'));
+    $A['10']['amount'] = array_sum(array_map(fn($k) => $A[$k]['amount'], ['01', '02', '03', '04', '05', '06', '07', '08', '09']));
+    $B['01']['amount'] = array_sum(array_column($B['01']['items'], 'amount'));
+    $B['02']['amount'] = array_sum(array_column($B['02']['items'], 'amount'));
+    $B['03']['amount'] = $B['01']['amount'] + $B['02']['amount'];
+    $B['99']['amount'] = $A['10']['amount'] - $B['03']['amount'];
+    return ['A' => $A, 'B' => $B];
 }

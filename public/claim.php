@@ -57,7 +57,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 head($id ? 'Položka ' . $c['number'] : 'Nová položka knihy');
 if ($err) echo '<div class="msg err">' . h($err) . '</div>';
+$le = $_GET['link_err'] ?? '';
+if ($le === 'dir') echo '<div class="msg err">Úhradu jsem do deníku uložil, ale <b>nešla spárovat</b>: řádek je v opačném směru. Sparuj ho ručně níže, nebo oprav směr v záznamu.</div>';
+elseif ($le === 'dup') echo '<div class="msg err">Úhradu jsem do deníku uložil, ale ten řádek už je <b>spárovaný s jinou položkou</b>.</div>';
+elseif ($le === 'ok') echo '<div class="msg">Úhrada je zapsaná v deníku a spárovaná s touto položkou.</div>';
 ?>
+<p class="mu"><b>Závazek</b> = dlužíme my. <b>Pohledávka</b> = někdo dluží nám.</p>
 <form method="post" style="max-width:820px"><?= csrf_field() ?>
 <div class="row"><div><label>Vlastní číslo (prázdné = automaticky)</label><input name="number" value="<?= h($c['number']) ?>" placeholder="<?= h(next_claim_number($pdo, $c['issue_date'])) ?>"></div>
 <div><label>Druh</label><select name="kind"><?php foreach (CLAIM_KINDS as $kk => $t) echo '<option value="' . $kk . '"' . ($c['kind'] === $kk ? ' selected' : '') . '>' . h($t[0]) . '</option>'; ?></select></div></div>
@@ -80,6 +85,10 @@ if ($err) echo '<div class="msg err">' . h($err) . '</div>';
     $pays->execute([$id]); $pays = $pays->fetchAll(); ?>
 <h3>Úhrady</h3>
 <p>Uhrazeno celkem: <b><?= czk($paid) ?> Kč</b>, zbývá: <b><?= czk(max(0, $remaining)) ?> Kč</b></p>
+<?php if ($remaining > 0 && !$c['cancelled']): ?>
+<p class="noprint"><a class="btn" href="entry.php?claim=<?= $id ?>">Zapsat úhradu do deníku</a></p>
+<p class="mu noprint">Otevře nový záznam deníku předvyplněný zbývající částkou, protistranou a směrem. Datum, účet a druh potvrdíš ty. Po uložení se záznam spáruje s touto položkou.</p>
+<?php endif; ?>
 <?php if ($pays): ?>
 <table><tr><th>Datum</th><th>Řádek deníku</th><th class="n">Částka</th><th></th></tr>
 <?php foreach ($pays as $p): $a = cents($p['income']) ?: cents($p['expense']); ?>

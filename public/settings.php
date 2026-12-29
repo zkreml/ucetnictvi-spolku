@@ -5,11 +5,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acc_action'])) {   //
     csrf_check();
     $nm = trim((string)($_POST['acc_name'] ?? '')); $no = trim((string)($_POST['acc_number'] ?? '')); $aid = (int)($_POST['acc_id'] ?? 0);
     $no = explode('/', $no)[0];   // v aplikaci se číslo účtu drží bez kódu banky
-    if ($_POST['acc_action'] === 'add' && $nm !== '' && $no !== '') $pdo->prepare('INSERT INTO accounts (name, number) VALUES (?, ?)')->execute([$nm, $no]);
-    elseif ($_POST['acc_action'] === 'save' && $aid && $nm !== '' && $no !== '') $pdo->prepare('UPDATE accounts SET name = ?, number = ? WHERE id = ?')->execute([$nm, $no, $aid]);
+    $cash = !empty($_POST['acc_cash']);
+    if ($_POST['acc_action'] === 'add' && $nm !== '' && $no !== '') { $pdo->prepare('INSERT INTO accounts (name, number) VALUES (?, ?)')->execute([$nm, $no]); db_set('cash_' . (int)$pdo->lastInsertId(), $cash ? '1' : ''); }
+    elseif ($_POST['acc_action'] === 'save' && $aid && $nm !== '' && $no !== '') { $pdo->prepare('UPDATE accounts SET name = ?, number = ? WHERE id = ?')->execute([$nm, $no, $aid]); db_set('cash_' . $aid, $cash ? '1' : ''); }
     elseif ($_POST['acc_action'] === 'del' && $aid) {
         $c = $pdo->prepare('SELECT COUNT(*) FROM entries WHERE account_id = ?'); $c->execute([$aid]);
-        if (!(int)$c->fetchColumn()) $pdo->prepare('DELETE FROM accounts WHERE id = ?')->execute([$aid]);
+        if (!(int)$c->fetchColumn()) { $pdo->prepare('DELETE FROM accounts WHERE id = ?')->execute([$aid]); db_set('cash_' . $aid, ''); }
     }
     header('Location: settings.php?ok=1'); exit;
 }
@@ -49,12 +50,13 @@ $labels = ['org' => 'Název spolku', 'ico' => 'IČO', 'dic' => 'DIČ (nepovinné
 <p><a href="posta.php">Odesílání e-mailů</a> – schránka, zkušební e-mail, pravidelné faktury</p>
 <p><a href="2fa.php">Dvoufázové ověření (2FA)</a> – <?= totp_secret() !== '' ? 'zapnuto' : 'vypnuto' ?></p>
 <h3>Účty</h3>
-<p class="mu">Číslo účtu zadej bez kódu banky (ten je v nastavení výše). Import z banky páruje platby podle tohoto čísla. Účet, na kterém už jsou záznamy, nejde smazat.</p>
+<p class="mu">Číslo účtu zadej bez kódu banky (ten je v nastavení výše). Import z banky páruje platby podle tohoto čísla. Účet, na kterém už jsou záznamy, nejde smazat. „Pokladna" zaškrtni u hotovosti – v Ročním přehledu se počítá do hotovosti, ne do bankovních účtů.</p>
 <?php foreach (accounts() as $a) echo '<form id="acc' . (int)$a['id'] . '" method="post">' . csrf_field() . '<input type="hidden" name="acc_id" value="' . (int)$a['id'] . '"></form>'; ?>
 <form id="accnew" method="post"><?= csrf_field() ?></form>
-<table><tr><th>Název</th><th>Číslo</th><th></th></tr>
+<table><tr><th>Název</th><th>Číslo</th><th>Pokladna</th><th></th></tr>
 <?php foreach (accounts() as $a): $f = 'acc' . (int)$a['id']; ?><tr>
 <td><input form="<?= $f ?>" name="acc_name" value="<?= h($a['name']) ?>"></td><td><input form="<?= $f ?>" name="acc_number" value="<?= h($a['number']) ?>"></td>
+<td><input form="<?= $f ?>" type="checkbox" name="acc_cash" value="1"<?= acc_is_cash((int)$a['id']) ? ' checked' : '' ?>></td>
 <td><button form="<?= $f ?>" name="acc_action" value="save">Uložit</button> <button form="<?= $f ?>" name="acc_action" value="del" onclick="return confirm('Smazat účet?')">Smazat</button></td></tr><?php endforeach; ?>
-<tr><td><input form="accnew" name="acc_name" placeholder="např. Hlavní účet"></td><td><input form="accnew" name="acc_number" placeholder="123456789"></td><td><button form="accnew" name="acc_action" value="add">Přidat účet</button></td></tr></table>
+<tr><td><input form="accnew" name="acc_name" placeholder="např. Pokladna"></td><td><input form="accnew" name="acc_number" placeholder="123456789"></td><td><input form="accnew" type="checkbox" name="acc_cash" value="1"></td><td><button form="accnew" name="acc_action" value="add">Přidat účet</button></td></tr></table>
 <?php foot();
