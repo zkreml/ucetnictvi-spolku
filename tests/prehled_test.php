@@ -116,6 +116,24 @@ ok(count($q('SELECT * FROM entries')) === $before + 1, 'záznam v opačném smě
 ok(count($q('SELECT * FROM claim_payments WHERE claim_id = ' . $cidDir)) === 0, 've špatném směru se nespáruje');
 ok(str_contains(page('claim.php', 'get=' . json_encode(['id' => $cidDir, 'link_err' => 'dir'])), 'opačném směru'), 'uživatel se dozví, proč se úhrada nespárovala');
 
+echo "úhrada se nespáruje, když je položka stornovaná nebo smazaná – ne protože je ve špatném směru…\n";
+$q("INSERT INTO claims (number, kind, counterparty_name, issue_date, due_date, amount, cancelled) VALUES ('Z-$y-23', 'zavazek', 'Stornovaný dodavatel', '$y-06-01', '$y-06-15', 400, 1)");
+$cidCanc = (int)$q("SELECT id FROM claims WHERE number = 'Z-$y-23'")[0]['id'];
+$before = count($q('SELECT * FROM entries'));
+page('entry.php', 'post=' . json_encode(['claim' => $cidCanc, 'dir' => 'out', 'amount' => '400', 'kind' => 'sluzby_v', 'account_id' => 1, 'entry_date' => "$y-06-10", 'descr' => 'úhrada ke stornu', 'doc' => '', 'note' => '', 'reviewed' => 1]));
+ok(count($q('SELECT * FROM entries')) === $before + 1, 'záznam se do deníku uloží i u stornované položky');
+ok(count($q('SELECT * FROM claim_payments WHERE claim_id = ' . $cidCanc)) === 0, 'u stornované položky se nespáruje, i když je směr i částka v pořádku');
+$o = page('claim.php', 'get=' . json_encode(['id' => $cidCanc, 'link_err' => 'cancelled']));
+ok(str_contains($o, 'stornovaná') && !str_contains($o, 'opačném směru'), 'hláška říká, že je položka stornovaná, ne že je ve špatném směru');
+
+$q("INSERT INTO claims (number, kind, counterparty_name, issue_date, due_date, amount) VALUES ('Z-$y-24', 'zavazek', 'Mizející dodavatel', '$y-06-01', '$y-06-15', 150)");
+$cidGone = (int)$q("SELECT id FROM claims WHERE number = 'Z-$y-24'")[0]['id'];
+$q('DELETE FROM claims WHERE id = ' . $cidGone);   // smazaná mezi otevřením formuláře a uložením záznamu
+$before = count($q('SELECT * FROM entries'));
+$o = page('entry.php', 'post=' . json_encode(['claim' => $cidGone, 'dir' => 'out', 'amount' => '150', 'kind' => 'sluzby_v', 'account_id' => 1, 'entry_date' => "$y-06-10", 'descr' => 'úhrada ke smazané', 'doc' => '', 'note' => '', 'reviewed' => 1]));
+ok(count($q('SELECT * FROM entries')) === $before + 1, 'záznam se do deníku uloží, i když položka mezitím zmizela');
+ok(!preg_match('/Warning|Notice|Fatal|Deprecated/', $o), 'smazaná položka při ukládání úhrady nezpůsobí chybu');
+
 echo "zamčené období platí i pro zápis úhrady z knihy…\n";
 page('uzaverka.php', 'post=' . json_encode(['lock_until' => "$y-06-30"]));
 $q("INSERT INTO claims (number, kind, counterparty_name, issue_date, due_date, amount) VALUES ('Z-$y-22', 'zavazek', 'Zamčený dodavatel', '$y-06-01', '$y-06-15', 300)");

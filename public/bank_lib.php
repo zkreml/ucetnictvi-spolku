@@ -158,7 +158,7 @@ function bank_sync(PDO $pdo, int $days = 14, bool $dry = true): array {
     $days = max(1, min(90, $days));   // banka drží historii nejvýš 90 dní
     $tokens = moneta_tokens();
     if (!$tokens) throw new RuntimeException('Není uložený žádný token. Přidej ho na stránce Banka.');
-    $byNum = []; foreach (accounts() as $a) $byNum[explode('/', (string)$a['number'])[0]] = (int)$a['id'];
+    $byNum = []; foreach (accounts() as $a) { $num = explode('/', (string)$a['number'])[0]; if ($num !== '') $byNum[$num] = (int)$a['id']; }   // pokladna bez čísla se nikdy nesmí spárovat
     $from = date('c', strtotime("-$days days midnight")); $to = date('c');
     $r = ['dry' => $dry, 'days' => $days, 'accounts' => [], 'unknown' => [], 'pending' => [], 'reversal' => [], 'preview' => [], 'fetched' => 0,
         'cnt' => ['transfer' => 0, 'hold' => 0, 'split' => 0, 'inv' => 0, 'new' => 0, 'adopt' => 0, 'dup' => 0, 'old' => 0]];

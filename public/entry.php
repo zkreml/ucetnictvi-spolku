@@ -64,7 +64,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($isNew && $claim_id) {
             $cs = $pdo->prepare('SELECT kind, cancelled FROM claims WHERE id = ?'); $cs->execute([$claim_id]); $cl = $cs->fetch();
             $le = 'ok';
-            if (!$cl || $cl['cancelled']) $le = 'dir';
+            if (!$cl) $le = 'gone';
+            elseif ($cl['cancelled']) $le = 'cancelled';
             else {
                 [$col, $oth] = claim_cols($cl['kind']);
                 $val = $col === 'income' ? $inc : $exp; $valOth = $oth === 'income' ? $inc : $exp;

@@ -59,6 +59,8 @@ head($id ? 'Položka ' . $c['number'] : 'Nová položka knihy');
 if ($err) echo '<div class="msg err">' . h($err) . '</div>';
 $le = $_GET['link_err'] ?? '';
 if ($le === 'dir') echo '<div class="msg err">Úhradu jsem do deníku uložil, ale <b>nešla spárovat</b>: řádek je v opačném směru. Sparuj ho ručně níže, nebo oprav směr v záznamu.</div>';
+elseif ($le === 'cancelled') echo '<div class="msg err">Úhradu jsem do deníku uložil, ale tahle položka je mezitím <b>stornovaná</b>, takže se nespárovala. Zruš storno, nebo spáruj záznam ručně jinam.</div>';
+elseif ($le === 'gone') echo '<div class="msg err">Úhradu jsem do deníku uložil, ale tahle položka mezitím <b>zmizela</b> (byla smazaná), takže se nespárovala.</div>';
 elseif ($le === 'dup') echo '<div class="msg err">Úhradu jsem do deníku uložil, ale ten řádek už je <b>spárovaný s jinou položkou</b>.</div>';
 elseif ($le === 'ok') echo '<div class="msg">Úhrada je zapsaná v deníku a spárovaná s touto položkou.</div>';
 ?>

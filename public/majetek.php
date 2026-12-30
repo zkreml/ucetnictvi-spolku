@@ -37,16 +37,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 head('Majetek');
 ?>
 <p class="mu">Evidence majetku spolku. Z ní se počítá část A Ročního přehledu. <a href="prehled.php">Zpět na roční přehled</a></p>
+<p class="mu">Koupený majetek se nejdřív zapíše jako běžný výdaj do deníku s druhem „Dlouhodobý majetek" – a teprve odtud se (tlačítkem „zapsat jako majetek" dole) převezme sem, aby seděla návaznost na deník. Ručně se tu zakládá jen přijatý dar nebo majetek pořízený ještě před tím, než se v této aplikaci vedl deník.</p>
 <?php if ($err) echo '<div class="msg err">' . h($err) . '</div>'; ?>
 
 <h3><?= $id ? 'Upravit majetek' : 'Nový majetek' ?></h3>
-<form method="post" style="max-width:820px"><?= csrf_field() ?><input type="hidden" name="entry_id" value="<?= (int)($a['entry_id'] ?? 0) ?>">
+<?php
+$avail = $pdo->prepare("SELECT e.*, acc.name AS accname FROM entries e JOIN accounts acc ON acc.id = e.account_id
+    WHERE e.kind = 'majetek' AND e.id NOT IN (SELECT entry_id FROM assets WHERE entry_id IS NOT NULL AND id != ?) ORDER BY e.entry_date DESC, e.id DESC");
+$avail->execute([$id]);
+$availRows = $avail->fetchAll();
+?>
+<form method="post" style="max-width:820px"><?= csrf_field() ?>
 <label>Název</label><input name="name" value="<?= h($a['name']) ?>" style="width:100%" required>
 <div class="row"><div><label>Druh</label><select name="kind"><?php foreach (ASSET_KINDS as $kk => $t) echo '<option value="' . $kk . '"' . ($a['kind'] === $kk ? ' selected' : '') . '>' . h($t[0]) . '</option>'; ?></select></div>
 <div><label>Datum pořízení</label><input type="date" name="acquired" value="<?= h($a['acquired']) ?>"></div>
 <div><label>Hodnota (Kč)</label><input name="value" value="<?= $a['value'] !== '' ? h(number_format(cents($a['value']) / 100, 2, ',', '')) : '' ?>" size="12"></div>
 <div><label>Datum vyřazení (nepovinné)</label><input type="date" name="disposed" value="<?= h($a['disposed'] ?? '') ?>"></div></div>
 <label>Poznámka</label><input name="note" value="<?= h($a['note']) ?>" style="width:100%">
+<label>Vazba na výdaj v deníku</label>
+<select name="entry_id" style="width:100%">
+<option value="0">— bez vazby (dar nebo majetek pořízený před vedením deníku) —</option>
+<?php foreach ($availRows as $r) echo '<option value="' . (int)$r['id'] . '"' . ((int)($a['entry_id'] ?? 0) === (int)$r['id'] ? ' selected' : '') . '>'
+    . h(date('j. n. Y', strtotime($r['entry_date']))) . ' – ' . h($r['descr']) . ' – ' . czk(cents($r['expense'])) . ' (' . h($r['accname']) . ')</option>'; ?>
+</select>
 <p><button>Uložit</button> <a class="btn" style="background:var(--mu)" href="majetek.php">Nový</a>
 <?php if ($id) echo ' <button name="del" value="1" style="background:#b33" onclick="return confirm(\'Smazat majetek?\')">Smazat</button>'; ?></p></form>
 
@@ -60,7 +73,7 @@ else {
         echo '<tr' . ($r['disposed'] ? ' class="mu"' : '') . '><td>' . h($r['name']) . '</td><td>' . h(ASSET_KINDS[$r['kind']][0] ?? $r['kind']) . '</td>'
             . '<td>' . h(date('j. n. Y', strtotime($r['acquired']))) . '</td><td class="n">' . czk(cents($r['value'])) . '</td>'
             . '<td>' . ($r['disposed'] ? h(date('j. n. Y', strtotime($r['disposed']))) : '') . '</td><td>' . h($r['note']) . '</td>'
-            . '<td><a href="majetek.php?id=' . (int)$r['id'] . '">upravit</a></td></tr>';
+            . '<td><a href="majetek.php?id=' . (int)$r['id'] . '">upravit</a>' . (!$r['entry_id'] ? ' <span class="mu" title="Není provázaný s výdajem v deníku">(není v deníku)</span>' : '') . '</td></tr>';
     }
     echo '</table>';
 }

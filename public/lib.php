@@ -4,6 +4,11 @@ if (session_status() === PHP_SESSION_NONE) {
     session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
     session_start();
 }
+/** Bezpečnostní hlavičky poslané na každé stránce (samostatná funkce, ať jde ověřit testem bez skutečného HTTP). */
+function security_headers(): array {
+    return ['X-Frame-Options: DENY', "Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'", 'X-Content-Type-Options: nosniff'];
+}
+if (!headers_sent()) foreach (security_headers() as $h) header($h);
 const STORAGE = __DIR__ . '/../storage';
 
 // druh => [popis, typ(P/V/X), výchozí činnost, výchozí daňový]
@@ -115,6 +120,8 @@ function install(PDO $p): void {
     $p->exec("CREATE TABLE IF NOT EXISTS claim_payments (id $pk, claim_id INT NOT NULL, entry_id INT NOT NULL UNIQUE)$tail");
     $p->exec("CREATE TABLE IF NOT EXISTS assets (id $pk, name VARCHAR(160) NOT NULL, kind VARCHAR(20) NOT NULL, acquired DATE NOT NULL,
         value DECIMAL(14,2) NOT NULL DEFAULT 0, disposed DATE NULL, entry_id INT NULL UNIQUE, note VARCHAR(255) NOT NULL DEFAULT '')$tail");
+    $p->exec("CREATE TABLE IF NOT EXISTS login_fails (id $pk, kind VARCHAR(10) NOT NULL, ident VARCHAR(190) NOT NULL, created_at INT NOT NULL)$tail");
+    try { $p->query('SELECT sess_ver FROM users LIMIT 0'); } catch (PDOException $e) { $p->exec('ALTER TABLE users ADD COLUMN sess_ver INT NOT NULL DEFAULT 0'); }
 }
 
 const SETTING_DEFAULTS = [
@@ -134,13 +141,25 @@ function vat_note_html(): string {
     return $o;
 }
 function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+/** Ochrana buňky CSV proti tzv. CSV/formula injection – text začínající =, +, -, @, tabulátorem nebo CR dostane na
+ *  začátek apostrof (Excel/Calc ho pak nebere jako vzorec). Čísla (i záporná, s čárkou nebo tečkou) a data se nemění. */
+function csv_safe(string $v): string {
+    if ($v === '') return $v;
+    if (preg_match('/^-?\d+([.,]\d+)?$/', $v) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) || preg_match('/^\d{1,2}\.\d{1,2}\.\d{4}$/', $v)) return $v;
+    return preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : $v;
+}
+/** Zapíše řádek CSV se všemi buňkami ošetřenými přes csv_safe() – jediné místo, kudy jde do exportů text. */
+function csv_row($fh, array $row, string $delim = ';'): void {
+    fputcsv($fh, array_map(fn($v) => csv_safe((string)$v), $row), $delim);
+}
 function cents($v): int { return (int)round(((float)str_replace([' ', ','], ['', '.'], (string)$v)) * 100); }
 function czk(int $c): string { return number_format($c / 100, 2, ',', ' '); }
 
 function csrf(): string { return $_SESSION['csrf'] ??= bin2hex(random_bytes(16)); }
 function csrf_field(): string { return '<input type="hidden" name="csrf" value="' . csrf() . '">'; }
 function csrf_check(): void {
-    if (!hash_equals($_SESSION['csrf'] ?? '', (string)($_POST['csrf'] ?? ''))) { http_response_code(400); exit('Neplatný CSRF token.'); }
+    $t = (string)($_POST['csrf'] ?? '');
+    if ($t === '' || !hash_equals($_SESSION['csrf'] ?? '', $t)) { http_response_code(400); exit('Neplatný CSRF token.'); }
 }
 
 // ---- TOTP (RFC 6238), 2FA při přihlášení ----
@@ -165,10 +184,36 @@ function totp_verify(string $secret, string $code, bool $consume = true): bool {
     return false;
 }
 
+// ---- přihlášení: omezení počtu pokusů v databázi (přežije i restart, sdílí se napříč procesy/workery) ----
+/** Falešný hash hesla (stejně pomalý jako skutečné ověření), aby šlo z časování poznat, že účet neexistuje. */
+function fake_pw_hash(): string {
+    static $h = null;
+    if ($h === null) $h = password_hash('nahodne-heslo-pro-neexistujici-ucet', defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT);
+    return $h;
+}
+/** Kolik vteřin ještě čekat, než půjde zkusit další pokus (0 = teď). Od 5. chyby roste, nejvýš 15 minut (900 s),
+ *  a protože se počítá jen z posledních 24 hodin, nejde se takhle zamknout natrvalo. */
+function login_wait(string $kind, string $ident): int {
+    $st = db()->prepare('SELECT COUNT(*) c, MAX(created_at) t FROM login_fails WHERE kind = ? AND ident = ? AND created_at > ?');
+    $st->execute([$kind, $ident, time() - 86400]);
+    $r = $st->fetch(); $n = (int)($r['c'] ?? 0);
+    if ($n < 5) return 0;
+    $wait = (int)min(900, 15 * 2 ** min($n - 5, 10));
+    return max(0, ((int)$r['t'] + $wait) - time());
+}
+function login_fail(string $kind, string $ident): void {
+    db()->prepare('INSERT INTO login_fails (kind, ident, created_at) VALUES (?, ?, ?)')->execute([$kind, $ident, time()]);
+    db()->prepare('DELETE FROM login_fails WHERE created_at < ?')->execute([time() - 86400]);
+}
+function login_clear(string $kind, string $ident): void { db()->prepare('DELETE FROM login_fails WHERE kind = ? AND ident = ?')->execute([$kind, $ident]); }
+
 function require_login(): void {
     $n = (int)db()->query('SELECT COUNT(*) FROM users')->fetchColumn();
     if ($n === 0) { header('Location: login.php?setup=1'); exit; }
     if (empty($_SESSION['uid'])) { header('Location: login.php'); exit; }
+    // po změně hesla se tahle relace (se starým sess_ver) pozná a odhlásí – ostatní přihlášení tím zanikají
+    $st = db()->prepare('SELECT sess_ver FROM users WHERE id = ?'); $st->execute([$_SESSION['uid']]); $v = $st->fetchColumn();
+    if ($v === false || (int)$v !== (int)($_SESSION['sess_ver'] ?? 0)) { $_SESSION = []; session_destroy(); header('Location: login.php'); exit; }
 }
 
 function head(string $title): void {

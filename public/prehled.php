@@ -13,10 +13,10 @@ head('Roční přehled o majetku a závazcích');
 <div><label>Rok (stav k 31. 12.)</label><input type="number" name="year" min="2000" max="2100" value="<?= $year ?>"></div>
 <div><button>Zobrazit</button></div>
 <div><a class="btn" href="#" onclick="print();return false">Tisk</a></div>
-<div><a class="btn" href="export_zip.php?year=<?= $year ?>">Přidat do podkladů (ZIP)</a></div>
+<div><a class="btn" href="export_zip.php?year=<?= $year ?>">Stáhnout podklady (ZIP)</a></div>
 <div><a class="btn" style="background:var(--mu)" href="majetek.php">Evidence majetku</a></div>
 </form>
-<p class="mu">Stav k 31. 12. <?= $year ?> (běžné období) a k 31. 12. <?= $py ?> (minulé období). Částky v tabulce jsou v <b>tisících Kč</b>, součty se počítají z přesných částek. Rozklikni řádek, ať vidíš, z čeho se skládá. Přesné hodnoty v Kč jsou pod tabulkou.</p>
+<p class="mu">A = co spolek má (majetek), B = co dluží (závazky), B.99 = co by zbylo, kdyby se dnes zaplatily všechny dluhy. Stav k 31. 12. <?= $year ?> (běžné období) a k 31. 12. <?= $py ?> (minulé období). Částky v tabulce jsou v <b>tisících Kč</b>, součty se počítají z přesných částek. Rozklikni řádek, ať vidíš, z čeho se skládá. Přesné hodnoty v Kč jsou pod tabulkou.</p>
 <div class="msg">Ocenění majetku a případné odpisy má potvrdit účetní. Aplikace sčítá, co jsi zapsal, nic sama nepřeceňuje ani neodepisuje.</div>
 <style>
 tr.det{display:none}tr.det.open{display:table-row}tr.exp{cursor:pointer}tr.exp td:nth-child(2)::after{content:" ▸";color:var(--mu)}tr.exp.open td:nth-child(2)::after{content:" ▾"}

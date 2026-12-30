@@ -6,12 +6,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acc_action'])) {   //
     $nm = trim((string)($_POST['acc_name'] ?? '')); $no = trim((string)($_POST['acc_number'] ?? '')); $aid = (int)($_POST['acc_id'] ?? 0);
     $no = explode('/', $no)[0];   // v aplikaci se číslo účtu drží bez kódu banky
     $cash = !empty($_POST['acc_cash']);
-    if ($_POST['acc_action'] === 'add' && $nm !== '' && $no !== '') { $pdo->prepare('INSERT INTO accounts (name, number) VALUES (?, ?)')->execute([$nm, $no]); db_set('cash_' . (int)$pdo->lastInsertId(), $cash ? '1' : ''); }
-    elseif ($_POST['acc_action'] === 'save' && $aid && $nm !== '' && $no !== '') { $pdo->prepare('UPDATE accounts SET name = ?, number = ? WHERE id = ?')->execute([$nm, $no, $aid]); db_set('cash_' . $aid, $cash ? '1' : ''); }
+    // pokladna nemusí mít číslo účtu (hotovost žádné nemá), banka ho mít musí – jinak by šlo spárovat cokoliv bez čísla
+    $valid = $nm !== '' && ($cash || $no !== '');
+    if ($_POST['acc_action'] === 'add' && $valid) { $pdo->prepare('INSERT INTO accounts (name, number) VALUES (?, ?)')->execute([$nm, $no]); db_set('cash_' . (int)$pdo->lastInsertId(), $cash ? '1' : ''); }
+    elseif ($_POST['acc_action'] === 'save' && $aid && $valid) { $pdo->prepare('UPDATE accounts SET name = ?, number = ? WHERE id = ?')->execute([$nm, $no, $aid]); db_set('cash_' . $aid, $cash ? '1' : ''); }
     elseif ($_POST['acc_action'] === 'del' && $aid) {
         $c = $pdo->prepare('SELECT COUNT(*) FROM entries WHERE account_id = ?'); $c->execute([$aid]);
         if (!(int)$c->fetchColumn()) { $pdo->prepare('DELETE FROM accounts WHERE id = ?')->execute([$aid]); db_set('cash_' . $aid, ''); }
-    }
+    } elseif (in_array($_POST['acc_action'], ['add', 'save'], true) && !$valid) { header('Location: settings.php?err=acc'); exit; }
     header('Location: settings.php?ok=1'); exit;
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -35,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 head('Nastavení (údaje na fakturách)');
 if (isset($_GET['ok'])) echo '<div class="msg">Uloženo.</div>';
-if (isset($_GET['err'])) echo '<div class="msg err">Logo musí být PNG, JPG nebo SVG do 1 MB.</div>';
+if (isset($_GET['err'])) echo '<div class="msg err">' . ($_GET['err'] === 'acc' ? 'Vyplň název účtu. Číslo účtu je povinné, pokud to není pokladna.' : 'Logo musí být PNG, JPG nebo SVG do 1 MB.') . '</div>';
 $labels = ['org' => 'Název spolku', 'ico' => 'IČO', 'dic' => 'DIČ (nepovinné, jen pokud ho spolek má)', 'address' => 'Sídlo', 'court' => 'Spisová značka (např. L 12345 vedená u Krajského soudu v Plzni)', 'bank_account' => 'Číslo účtu pro faktury (včetně kódu banky, např. 123456789/0600)', 'bank_code' => 'Kód banky (doplní se k číslům účtů při tvorbě faktur)', 'iban' => 'IBAN (nechat prázdné – počítá se z čísla účtu)', 'invoice_note' => 'Poznámka v patičce faktury', 'due_days' => 'Splatnost (dny)', 'email' => 'E-mail na fakturách (zobrazí se na faktuře, kam má zákazník odpovědět)', 'copy_to' => 'Kopie odeslaných faktur na (nepovinné, jinak na e-mail výše)', 'signer_name' => 'Jméno podepisující osoby (na potvrzení o daru)', 'signer_role' => 'Funkce podepisující osoby', 'phone' => 'Telefon', 'web' => 'Web'];
 ?>
 <form method="post" enctype="multipart/form-data" style="max-width:640px"><?= csrf_field() ?>
@@ -49,8 +51,9 @@ $labels = ['org' => 'Název spolku', 'ico' => 'IČO', 'dic' => 'DIČ (nepovinné
 <p><button>Uložit</button></p></form>
 <p><a href="posta.php">Odesílání e-mailů</a> – schránka, zkušební e-mail, pravidelné faktury</p>
 <p><a href="2fa.php">Dvoufázové ověření (2FA)</a> – <?= totp_secret() !== '' ? 'zapnuto' : 'vypnuto' ?></p>
+<p><a href="password.php">Změna hesla</a></p>
 <h3>Účty</h3>
-<p class="mu">Číslo účtu zadej bez kódu banky (ten je v nastavení výše). Import z banky páruje platby podle tohoto čísla. Účet, na kterém už jsou záznamy, nejde smazat. „Pokladna" zaškrtni u hotovosti – v Ročním přehledu se počítá do hotovosti, ne do bankovních účtů.</p>
+<p class="mu">Číslo účtu zadej bez kódu banky (ten je v nastavení výše). Import z banky páruje platby podle tohoto čísla. Účet, na kterém už jsou záznamy, nejde smazat. „Pokladna" zaškrtni u hotovosti – v Ročním přehledu se počítá do hotovosti, ne do bankovních účtů, a číslo účtu u ní vyplňovat nemusíš (hotovost žádné nemá). U bankovního účtu je číslo povinné.</p>
 <?php foreach (accounts() as $a) echo '<form id="acc' . (int)$a['id'] . '" method="post">' . csrf_field() . '<input type="hidden" name="acc_id" value="' . (int)$a['id'] . '"></form>'; ?>
 <form id="accnew" method="post"><?= csrf_field() ?></form>
 <table><tr><th>Název</th><th>Číslo</th><th>Pokladna</th><th></th></tr>

@@ -13,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $hdr = fgetcsv($fh, 0, ';', '"', '');
         $ix = array_flip($hdr ?: []);
         foreach (['Číslo účtu', 'Odesláno', 'Splatnost', 'Částka', 'Bankovní reference'] as $need) if (!isset($ix[$need])) $err = "V CSV chybí sloupec „{$need}“ (export z Moneta).";
-        $map = []; foreach (accounts() as $a) $map[$a['number']] = (int)$a['id'];
+        $map = []; foreach (accounts() as $a) if ($a['number'] !== '') $map[$a['number']] = (int)$a['id'];   // pokladna bez čísla se nikdy nesmí spárovat
         $cnt = ['transfer' => 0, 'hold' => 0, 'split' => 0, 'inv' => 0, 'new' => 0, 'adopt' => 0, 'dup' => 0, 'old' => 0, 'noacc' => 0];
         if (!$err) {
             $pdo->beginTransaction();
