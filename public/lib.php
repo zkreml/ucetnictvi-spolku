@@ -150,7 +150,7 @@ function csv_safe(string $v): string {
 }
 /** Zapíše řádek CSV se všemi buňkami ošetřenými přes csv_safe() – jediné místo, kudy jde do exportů text. */
 function csv_row($fh, array $row, string $delim = ';'): void {
-    fputcsv($fh, array_map(fn($v) => csv_safe((string)$v), $row), $delim);
+    fputcsv($fh, array_map(fn($v) => csv_safe((string)$v), $row), $delim, '"', '');   // prázdný escape: PHP 8.4+ jinak hlásí varování, které by se zapsalo do souboru
 }
 function cents($v): int { return (int)round(((float)str_replace([' ', ','], ['', '.'], (string)$v)) * 100); }
 function czk(int $c): string { return number_format($c / 100, 2, ',', ' '); }
