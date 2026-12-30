@@ -2,6 +2,12 @@
 
 Přehled změn v jednotlivých verzích Účetnictví spolku, nejnovější verze nahoře.
 
+## 0.5.1 – 2026-12-30
+
+### Opraveno
+
+- Exporty do CSV, podklady pro účetní (ZIP) a import ze Stripe na PHP 8.4 a novějším: podle nastavení serveru se do staženého souboru mohlo vmíchat varování PHP a ZIP pak nešel otevřít.
+
 ## 0.5.0 – 2026-12-30
 
 ### Nové
