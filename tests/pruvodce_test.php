@@ -1,6 +1,7 @@
 <?php
 // Test průvodce a ARES proti napodobeným odpovědím (vymyšlené subjekty, tvar podle skutečného API):  php tests/pruvodce_test.php
 $dbf = sys_get_temp_dir() . '/ucto-pruvodce-' . getmypid() . '.db'; @unlink($dbf); putenv('UCTO_DSN=sqlite:' . $dbf);
+ini_set('session.save_path', sys_get_temp_dir());
 $_SERVER['SCRIPT_NAME'] = '/x.php';
 require __DIR__ . '/../public/ares_lib.php';
 $fail = 0; $n = 0; function ok(bool $c, string $m): void { global $fail, $n; $n++; if (!$c) { $fail++; echo "  SELHALO: $m\n"; } }

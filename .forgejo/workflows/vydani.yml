@@ -1,5 +1,5 @@
 # Forgejo: po pushnutí tagu v* sestaví ZIP s knihovnami a přiloží ho k vydání. Pro starší tag jde spustit ručně (Akce → Vydání).
-# Díky složce .forgejo/workflows Forgejo nespouští .github/workflows, ty patří GitHubu (testy).
+# Díky složce .forgejo/workflows Forgejo nespouští .github/workflows, ty patří GitHubu (testy na více verzích PHP a na MySQL).
 name: Vydání
 
 on:

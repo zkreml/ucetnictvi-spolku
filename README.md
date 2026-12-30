@@ -4,6 +4,8 @@ Jednoduchá webová aplikace (PHP + MySQL/MariaDB) pro **jednoduché účetnictv
 
 > **Upozornění.** Není to náhrada účetní ani daňového poradce. Aplikace pomáhá udržet data v pořádku a vyrobí podklady, ale za správnost účetnictví a daní odpovídáš ty. Vzniklo za výrazné pomoci AI (kód psal jazykový model, autor ho zadával, testoval a nasazuje). Čti kód, než mu svěříš peníze spolku.
 
+Co je nového v jednotlivých verzích: [CHANGELOG.md](CHANGELOG.md).
+
 ## Co umí
 
 - **Peněžní deník** (cash basis): příjem / výdaj, hlavní × vedlejší (hospodářská) činnost, druh, doklad, ověřeno / k ověření.
@@ -16,6 +18,8 @@ Jednoduchá webová aplikace (PHP + MySQL/MariaDB) pro **jednoduché účetnictv
 - **Přílohy** k záznamům a **bankovní výpisy** po měsících.
 - **Výkaz** příjmů a výdajů za rok, **Podklady (ZIP)**: deník CSV, doklady, faktury, výpisy.
 - **Kontrola zůstatku**: opíšeš zůstatek z výpisu a aplikace ukáže, jestli deník sedí s bankou, a když ne, co je nejspíš špatně.
+- **Kniha pohledávek a závazků**: ruční závazky, pohledávky a půjčky (vydané faktury jsou v ní automaticky), párování úhrad s deníkem, export CSV.
+- **Evidence majetku** a **Roční přehled o majetku a závazcích** k 31. 12. (příloha č. 2 vyhlášky 325/2015 Sb.), export do podkladů (ZIP).
 - **Uzávěrka období**: po předání podkladů účetní zamkneš rok.
 - Přihlášení heslem, volitelně 2FA (TOTP).
 
@@ -23,7 +27,7 @@ Jednoduchá webová aplikace (PHP + MySQL/MariaDB) pro **jednoduché účetnictv
 
 - Bankovní import jen z **Moneta** CSV. Přidat další banku znamená upravit načítání sloupců v `public/import.php` (pull requesty vítány).
 - API banky jen **Moneta** (klientský token „pouze náhled“). Ostatní banky jen přes CSV.
-- Majetek, odpisy, závazky a pohledávky, pokladna, podvojné účetnictví.
+- Odpisy majetku a podvojné účetnictví – aplikace jen sčítá, co zapíšeš, nic sama nepřeceňuje ani neodepisuje.
 - Nehlídá DPH (identifikovaná osoba, plátce). Faktury mají jen poznámku v patičce.
 - Otestováno v praxi na jednom malém spolku a na PHP 8.3.
 
@@ -63,7 +67,8 @@ Pak otevři web:
 
 ## Bezpečnost
 
-- Přihlášení heslem (hash), CSRF ochrana, volitelné TOTP.
+- Přihlášení heslem (hash), CSRF ochrana, volitelné TOTP, změna hesla v aplikaci (Nastavení → Změna hesla) – po změně se odhlásí ostatní přihlášení.
+- Po pěti chybných pokusech o přihlášení appka chvíli čeká (u jména nejdéle 60 s, u IP adresy a u kódu z 2FA nejdéle 15 minut); čekání samo postupně vyprší. Kdyby přesto vadilo, smaž ho v databázi: `DELETE FROM login_fails;`
 - `storage/` s přílohami musí ležet mimo veřejný kořen, `.htaccess` v `public/` zakazuje čtení konfigurace.
 - Aplikace pracuje s finančními údaji. Provozuj ji za HTTPS a nejlépe jen z vnitřní sítě / VPN.
 - Chyby a nedostatky v zabezpečení hlas soukromě autorovi, ne jako veřejný issue.

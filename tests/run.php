@@ -13,7 +13,7 @@ ok($q('SELECT COUNT(*) c FROM pricelist')[0]['c'] == 0, 'ceník je prázdný (ž
 ok($q("SELECT v FROM settings WHERE k = 'ico'") === [], 'IČO není předvyplněné');
 
 echo "stránky se vykreslí…\n";
-foreach (['index.php', 'entry.php', 'import.php', 'invoices.php', 'report.php', 'settings.php', 'vypisy.php', 'uzaverka.php', 'zustatky.php', 'dary.php', 'stripe.php', 'contacts.php', 'pricelist.php', 'recurring.php'] as $p) {
+foreach (['index.php', 'entry.php', 'import.php', 'invoices.php', 'claims.php', 'claim.php', 'prehled.php', 'majetek.php', 'report.php', 'settings.php', 'vypisy.php', 'uzaverka.php', 'zustatky.php', 'dary.php', 'stripe.php', 'contacts.php', 'pricelist.php', 'recurring.php', 'password.php'] as $p) {
     $o = page($p);
     ok(!preg_match('/Fatal error|Parse error|Warning:|Notice:|Deprecated:/', $o) && str_contains($o, '<html'), "$p se vykreslí bez chyby");
 }
@@ -37,6 +37,25 @@ ok(($kinds['REF2'] ?? '') === 'sluzby_v', 'odchozí platba = služby (výdaj)');
 ok(($kinds['REF4'] ?? '') === 'pruchozi', 'převod na vlastní účet = průběžná položka');
 page('import.php', 'post=' . json_encode(['from' => "$y-01-01"]), "csv=$csv");
 ok(count($q('SELECT * FROM entries')) === 3, 'opakovaný import nevytvoří duplicity');
+
+echo "pokladna bez čísla účtu…\n";
+page('settings.php', 'post=' . json_encode(['acc_action' => 'add', 'acc_name' => 'Pokladna', 'acc_number' => '', 'acc_cash' => '1']));
+$pokladna = $q("SELECT * FROM accounts WHERE name = 'Pokladna'");
+ok(count($pokladna) === 1 && $pokladna[0]['number'] === '', 'pokladnu jde přidat i uložit bez čísla účtu');
+$pid = (int)$pokladna[0]['id'];
+$accBefore = count($q('SELECT * FROM accounts'));
+$o = page('settings.php', 'post=' . json_encode(['acc_action' => 'add', 'acc_name' => 'Banka bez čísla', 'acc_number' => '', 'acc_cash' => '']));
+ok(count($q('SELECT * FROM accounts')) === $accBefore, 'bankovní účet (ne pokladna) bez čísla se nezaloží');
+ok(str_contains(page('settings.php', 'get=' . json_encode(['err' => 'acc'])), 'Číslo účtu je povinné'), 'chybějící číslo u banky hlásí srozumitelnou chybu');
+file_put_contents($csv, "\xEF\xBB\xBF" . implode("\n", [
+    'Číslo účtu;Odesláno;Splatnost;Částka;Bankovní reference;Název účtu příjemce;Zpráva pro příjemce;Popis platby;Variabilní symbol',
+    ";$d;$d;250,00;REFBLANK;Někdo;zkouška spárování bez čísla;;", '',
+]));
+$before = count($q('SELECT * FROM entries'));
+$o = page('import.php', 'post=' . json_encode(['from' => "$y-01-01"]), "csv=$csv");
+ok(count($q('SELECT * FROM entries')) === $before, 'řádek s prázdným číslem účtu se nespáruje s pokladnou ani s ničím jiným');
+ok(count($q('SELECT * FROM entries WHERE account_id = ?', [$pid])) === 0, 'na pokladně bez čísla nevznikl žádný záznam z banky');
+ok(str_contains($o, 'neznámý účet: 1.'), 'řádek bez čísla účtu se započítá jako neznámý účet');
 
 echo "faktura + VS…\n";
 $q("INSERT INTO invoices (number, issue_date, due_date, cust_name, cust_addr, cust_ico, note, cancelled) VALUES ('$y-01', '$y-03-01', '$y-03-15', 'Zákazník', '', '', '', 0)");

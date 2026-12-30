@@ -55,7 +55,7 @@ if (!$acc) { echo '<div class="msg err">Nejdřív přidej bankovní účet v <a 
 $sel = (int)($_POST['acc'] ?? 0); $opt = fn() => implode('', array_map(fn($a) => '<option value="' . (int)$a['id'] . '"' . ($sel === (int)$a['id'] ? ' selected' : '') . '>' . h($a['name']) . '</option>', $acc));
 $last = date('Y-m-d');
 ?>
-<p class="mu" style="max-width:760px">Opiš z bankovního výpisu konečný zůstatek a aplikace ho porovná s deníkem. Ideálně jednou měsíčně a vždycky před uzávěrkou roku. Zadávej účetní zůstatek, ne disponibilní, ten je snížený o blokace na kartě.</p>
+<p class="mu" style="max-width:760px">Opiš z bankovního výpisu konečný zůstatek a aplikace ho porovná s deníkem. Porovnává se zadaný zůstatek z banky k danému dni s deníkem k témuž dni – pozdější záznamy se do součtu nepočítají. Ideálně jednou měsíčně a vždycky před uzávěrkou roku. Zadávej účetní zůstatek, ne disponibilní, ten je snížený o blokace na kartě.</p>
 <form method="post" class="row"><?= csrf_field() ?>
 <div><label for="acc">Účet</label><select id="acc" name="acc"><?= $opt() ?></select></div>
 <div><label for="date">Ke konci dne</label><input id="date" type="date" name="date" max="<?= date('Y-m-d') ?>" value="<?= h($err ? ($_POST['date'] ?? $last) : $last) ?>" required></div>

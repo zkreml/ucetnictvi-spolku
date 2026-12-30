@@ -1,0 +1,42 @@
+# Forgejo: testy na vlastním runneru. Běží přímo na serveru bez kontejneru, proto jen po pushnutí do main a test, nikdy z cizích pull requestů.
+# Test instalace na MySQL a další verze PHP běží na GitHubu (.github/workflows/testy.yml).
+name: Testy
+
+on:
+  push:
+    branches: [main, test]
+
+jobs:
+  testy:
+    runs-on: ucto   # potřebuje git, composer, php-cli s sqlite3, curl, mbstring, xml, zip a gd
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - name: Stáhnout zdrojový kód
+        run: |
+          rm -rf kod docasne vystup
+          mkdir docasne
+          git clone -q "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" kod
+          git -C kod checkout -q "$GITHUB_SHA"
+      - name: Rozšíření PHP
+        run: |
+          php -v | head -n 1
+          for e in pdo_sqlite curl mbstring dom zip gd; do php -m | grep -qix "$e" || { echo "Chybí rozšíření PHP: $e"; exit 1; }; done
+      - name: Závislosti (PDF a e-maily)
+        run: cd kod && composer install --no-dev --no-interaction --no-progress
+      - name: Syntaxe
+        run: cd kod && find . -name '*.php' -not -path './vendor/*' -not -path './public/vendor/*' -print0 | xargs -0 -n1 php -l
+      - name: Testy
+        run: |
+          export TMPDIR="$PWD/docasne"
+          cd kod
+          for t in run bank_test pruvodce_test claims_test prehled_test security_test; do
+            php -d error_reporting=-1 -d display_errors=1 "tests/$t.php" > ../vystup 2>&1 || { cat ../vystup; exit 1; }
+            cat ../vystup
+            if grep -qE 'Deprecated|Warning|Notice' ../vystup; then echo "PHP hlásí varování v testu $t"; exit 1; fi
+          done
+      - name: Úklid
+        if: always()
+        run: rm -rf kod docasne vystup
