@@ -4,10 +4,10 @@ require_once __DIR__ . '/lib.php';
 
 function stripe_parse(string $csv): array {
     $csv = preg_replace('/^\xEF\xBB\xBF/', '', $csv);
-    $lines = preg_split('/\r\n|\n|\r/', trim($csv)); $hdr = str_getcsv(array_shift($lines)); $out = [];
+    $lines = preg_split('/\r\n|\n|\r/', trim($csv)); $hdr = str_getcsv(array_shift($lines), ',', '"', ''); $out = [];
     foreach ($lines as $l) {
         if (trim($l) === '') continue;
-        $r = @array_combine($hdr, str_getcsv($l)); if (!$r) continue;
+        $r = @array_combine($hdr, str_getcsv($l, ',', '"', '')); if (!$r) continue;
         $id = $r['automatic_payout_id'] ?? ''; if ($id === '') continue;   // nevyplacené (ending balance) se přeskočí
         $p = &$out[$id]; $p['id'] = $id; $p['date'] = substr($r['automatic_payout_effective_at'] ?? '', 0, 10);
         $cat = $r['reporting_category'] ?? ''; $g = cents($r['gross'] ?? 0); $f = cents($r['fee'] ?? 0); $n = cents($r['net'] ?? 0);
