@@ -68,6 +68,7 @@ Pak otevři web:
 ## Bezpečnost
 
 - Přihlášení heslem (hash), CSRF ochrana, volitelné TOTP, změna hesla v aplikaci (Nastavení → Změna hesla) – po změně se odhlásí ostatní přihlášení.
+- Po pěti chybných pokusech o přihlášení appka chvíli čeká (u jména nejdéle 60 s, u IP adresy a u kódu z 2FA nejdéle 15 minut); čekání samo postupně vyprší. Kdyby přesto vadilo, smaž ho v databázi: `DELETE FROM login_fails;`
 - `storage/` s přílohami musí ležet mimo veřejný kořen, `.htaccess` v `public/` zakazuje čtení konfigurace.
 - Aplikace pracuje s finančními údaji. Provozuj ji za HTTPS a nejlépe jen z vnitřní sítě / VPN.
 - Chyby a nedostatky v zabezpečení hlas soukromě autorovi, ne jako veřejný issue.

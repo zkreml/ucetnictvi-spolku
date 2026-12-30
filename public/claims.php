@@ -10,6 +10,7 @@ $editUrl = fn(array $r) => $r['source'] === 'invoice' ? 'invoice.php?id=' . $r['
 
 head('Kniha pohledávek a závazků');
 rec_banner();
+if (($_GET['link_err'] ?? '') === 'gone') echo '<div class="msg err">Úhradu jsem do deníku uložil, ale položka, ke které měla patřit, mezitím <b>zmizela</b> (byla smazaná), takže se nespárovala.</div>';
 ?>
 <p class="mu"><b>Závazek</b> = dlužíme my (komu máme zaplatit). <b>Pohledávka</b> = někdo dluží nám (kdo má zaplatit nám).</p>
 <p><a class="btn" href="claim.php">+ Nová položka</a></p>

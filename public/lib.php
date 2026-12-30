@@ -191,21 +191,39 @@ function fake_pw_hash(): string {
     if ($h === null) $h = password_hash('nahodne-heslo-pro-neexistujici-ucet', defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT);
     return $h;
 }
-/** Kolik vteřin ještě čekat, než půjde zkusit další pokus (0 = teď). Od 5. chyby roste, nejvýš 15 minut (900 s),
- *  a protože se počítá jen z posledních 24 hodin, nejde se takhle zamknout natrvalo. */
-function login_wait(string $kind, string $ident): int {
+/** Sloupec login_fails.ident má VARCHAR(190) – delší jméno by na MySQL ve strict mode shodilo INSERT chybou. */
+function login_ident(string $ident): string { return mb_substr($ident, 0, 190); }
+/** Kolik vteřin ještě čekat, než půjde zkusit další pokus (0 = teď). Od 5. chyby roste až po $capSeconds,
+ *  a protože se počítá jen z posledních 24 hodin, nejde se takhle zamknout natrvalo.
+ *  Jméno uživatele (na rozdíl od IP) může znát kdokoliv, proto má pw_user mnohem nižší strop než IP a 2FA kód. */
+function login_wait(string $kind, string $ident, int $capSeconds = 900): int {
+    $ident = login_ident($ident);
     $st = db()->prepare('SELECT COUNT(*) c, MAX(created_at) t FROM login_fails WHERE kind = ? AND ident = ? AND created_at > ?');
     $st->execute([$kind, $ident, time() - 86400]);
     $r = $st->fetch(); $n = (int)($r['c'] ?? 0);
     if ($n < 5) return 0;
-    $wait = (int)min(900, 15 * 2 ** min($n - 5, 10));
+    $wait = (int)min($capSeconds, 15 * 2 ** min($n - 5, 10));
     return max(0, ((int)$r['t'] + $wait) - time());
 }
 function login_fail(string $kind, string $ident): void {
+    $ident = login_ident($ident);
     db()->prepare('INSERT INTO login_fails (kind, ident, created_at) VALUES (?, ?, ?)')->execute([$kind, $ident, time()]);
     db()->prepare('DELETE FROM login_fails WHERE created_at < ?')->execute([time() - 86400]);
 }
-function login_clear(string $kind, string $ident): void { db()->prepare('DELETE FROM login_fails WHERE kind = ? AND ident = ?')->execute([$kind, $ident]); }
+function login_clear(string $kind, string $ident): void { db()->prepare('DELETE FROM login_fails WHERE kind = ? AND ident = ?')->execute([$kind, login_ident($ident)]); }
+/** Skutečná IP návštěvníka. Za Cloudronovým proxy (nastaveno CLOUDRON_PROXY_IP a spojení přesně odtamtud přišlo)
+ *  se bere poslední adresa z X-Forwarded-For – tu tam dopsal proxy, ne návštěvník. Jinak (přímý přístup, cizí proxy)
+ *  se hlavičce nevěří vůbec, protože tu si návštěvník může vymyslet celou. */
+function client_ip(): string {
+    $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $proxy = (string)(getenv('CLOUDRON_PROXY_IP') ?: '');
+    if ($proxy !== '' && $remote === $proxy) {
+        $parts = array_map('trim', explode(',', (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '')));
+        $last = end($parts);
+        if ($last !== false && $last !== '' && filter_var($last, FILTER_VALIDATE_IP) !== false) return $last;
+    }
+    return $remote;
+}
 
 function require_login(): void {
     $n = (int)db()->query('SELECT COUNT(*) FROM users')->fetchColumn();

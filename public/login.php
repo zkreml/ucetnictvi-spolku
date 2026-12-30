@@ -3,7 +3,7 @@ require __DIR__ . '/lib.php';
 $pdo = db();
 if (isset($_GET['out'])) { $_SESSION = []; session_destroy(); header('Location: login.php'); exit; }
 $n = (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
-$err = ''; $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+$err = ''; $ip = client_ip();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $u = trim($_POST['username'] ?? ''); $pw = (string)($_POST['password'] ?? '');
@@ -30,7 +30,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } else {
         $uKey = mb_strtolower($u);
-        $wait = max(login_wait('pw_user', $uKey), login_wait('pw_ip', $ip));
+        // jméno zná kdokoliv, proto má pw_user nízký strop (60 s) – jinak by šlo majitele blokovat až 15 minut jen podle jména
+        $wait = max(login_wait('pw_user', $uKey, 60), login_wait('pw_ip', $ip));
         if ($wait > 0) { sleep(1); $err = 'Příliš mnoho pokusů, zkus to za ' . max(1, (int)ceil($wait / 60)) . ' min.'; }
         else {
             $st = $pdo->prepare('SELECT * FROM users WHERE username = ?'); $st->execute([$u]); $r = $st->fetch();

@@ -72,7 +72,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($val <= 0 || $valOth !== 0) $le = 'dir';
                 else { try { $pdo->prepare('INSERT INTO claim_payments (claim_id, entry_id) VALUES (?, ?)')->execute([$claim_id, $id]); } catch (PDOException $ex) { $le = 'dup'; } }
             }
-            header('Location: claim.php?id=' . $claim_id . '&link_err=' . $le); exit;
+            // smazaná položka už v claim.php neexistuje (ten by skončil na "Položka neexistuje"), hlášku proto ukáže claims.php
+            header('Location: ' . ($le === 'gone' ? 'claims.php?link_err=gone' : 'claim.php?id=' . $claim_id . '&link_err=' . $le)); exit;
         }
         header('Location: ' . $back); exit;
     }

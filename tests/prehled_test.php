@@ -133,6 +133,7 @@ $before = count($q('SELECT * FROM entries'));
 $o = page('entry.php', 'post=' . json_encode(['claim' => $cidGone, 'dir' => 'out', 'amount' => '150', 'kind' => 'sluzby_v', 'account_id' => 1, 'entry_date' => "$y-06-10", 'descr' => 'úhrada ke smazané', 'doc' => '', 'note' => '', 'reviewed' => 1]));
 ok(count($q('SELECT * FROM entries')) === $before + 1, 'záznam se do deníku uloží, i když položka mezitím zmizela');
 ok(!preg_match('/Warning|Notice|Fatal|Deprecated/', $o), 'smazaná položka při ukládání úhrady nezpůsobí chybu');
+ok(str_contains(page('claims.php', 'get=' . json_encode(['link_err' => 'gone'])), 'zmizela'), 'hláška o zmizelé položce je na claims.php (claim.php by na neexistující id skončil dřív)');
 
 echo "zamčené období platí i pro zápis úhrady z knihy…\n";
 page('uzaverka.php', 'post=' . json_encode(['lock_until' => "$y-06-30"]));
